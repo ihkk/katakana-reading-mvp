@@ -20,6 +20,7 @@ export function createResultsJsonBlob(
     meaningRtMs: r.meaningRtMs,
     meaningAudioFile: r.meaningAudioFile,
     responses: r.responses,
+    pauseReview: r.pauseReview,
   }));
 
   const exportable = {
@@ -62,6 +63,9 @@ export function createResultsCsvBlob(
     'handwritingFreq',
     'screenReadingFreq',
     'digitalInputFreq',
+    'pauseReviewStatus',
+    'pauseCandidateCount',
+    'confirmedPauseCount',
     'audioFile',
     'meaningAudioFile',
   ];
@@ -85,6 +89,9 @@ export function createResultsCsvBlob(
     r.responses.handwritingFreq,
     r.responses.screenReadingFreq,
     r.responses.digitalInputFreq,
+    r.pauseReview?.status ?? '',
+    r.pauseReview?.analysis?.candidates.length ?? '',
+    r.pauseReview?.annotations.filter((pause) => pause.decision === 'confirmed').length ?? '',
     r.audioFile,
     r.meaningAudioFile,
   ]);
@@ -93,6 +100,39 @@ export function createResultsCsvBlob(
     ...rows.map((row) => row.map(escapeCsvCell).join(',')),
   ].join('\n');
 
+  return new Blob([`\uFEFF${csv}\n`], { type: 'text/csv;charset=utf-8' });
+}
+
+export function createPausesCsvBlob(meta: ExperimentMeta | null, mainResults: TrialResult[]) {
+  if (!meta) return null;
+  const escapeCsvCell = (value: string | number) => `"${String(value).replaceAll('"', '""')}"`;
+  const headers = [
+    'subjectId', 'trialIndex', 'stimulusId', 'stimulusText', 'reviewStatus',
+    'detector', 'detectorVersion', 'pauseThresholdMs', 'speechDetectionThreshold',
+    'startS', 'endS', 'durationMs', 'decision', 'reason', 'note',
+  ];
+  const rows = mainResults.flatMap((trial) =>
+    (trial.pauseReview?.annotations ?? []).map((pause) => [
+      meta.subjectId,
+      trial.trialIndex,
+      trial.stimulusId,
+      trial.stimulusText,
+      trial.pauseReview?.status ?? '',
+      trial.pauseReview?.analysis?.detector ?? '',
+      trial.pauseReview?.analysis?.detectorVersion ?? '',
+      trial.pauseReview?.analysis?.pauseThresholdMs ?? '',
+      trial.pauseReview?.analysis?.speechDetectionThreshold ?? '',
+      pause.startS,
+      pause.endS,
+      pause.durationMs,
+      pause.decision,
+      pause.reason ?? '',
+      pause.note,
+    ]));
+  const csv = [
+    headers.map(escapeCsvCell).join(','),
+    ...rows.map((row) => row.map(escapeCsvCell).join(',')),
+  ].join('\n');
   return new Blob([`\uFEFF${csv}\n`], { type: 'text/csv;charset=utf-8' });
 }
 

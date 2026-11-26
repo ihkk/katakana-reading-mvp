@@ -9,6 +9,7 @@ export type Phase =
   | 'recording'
   | 'meaningRecording'
   | 'survey'
+  | 'pauseReview'
   | 'intermission'
   | 'backgroundSurvey'
   | 'done';
@@ -42,6 +43,47 @@ export type BackgroundSurveyResponse = {
   otherLanguages: string;
 };
 
+export type PauseCandidate = {
+  startS: number;
+  endS: number;
+  durationMs: number;
+};
+
+export type PauseAnalysis = {
+  detector: string;
+  detectorVersion: string;
+  pauseThresholdMs: number;
+  speechDetectionThreshold: number;
+  candidates: PauseCandidate[];
+};
+
+export type PauseDetectionState =
+  | { status: 'idle' | 'loading' }
+  | { status: 'ready'; analysis: PauseAnalysis }
+  | { status: 'error'; message: string };
+
+export type PauseReason =
+  | 'reading'
+  | 'self_correction'
+  | 'breath'
+  | 'environment'
+  | 'other'
+  | 'unknown';
+
+export type PauseAnnotation = PauseCandidate & {
+  decision: 'confirmed' | 'rejected';
+  reason: PauseReason | null;
+  note: string;
+};
+
+export type PauseReview = {
+  status: 'reviewed' | 'analysis_failed';
+  analysis: PauseAnalysis | null;
+  annotations: PauseAnnotation[];
+  error: string | null;
+  confirmedAtIso: string;
+};
+
 export type TrialResult = {
   mode: ExperimentMode;
   practiceType: PracticeType;
@@ -66,6 +108,7 @@ export type TrialResult = {
   meaningAudioFile: string;
   meaningAudioBlob: Blob;
   responses: SurveyResponse;
+  pauseReview: PauseReview | null;
 };
 
 export type ExperimentMeta = {
@@ -109,4 +152,4 @@ export type ZipFileInput = {
   blob: Blob;
 };
 
-export type InstructionVisualType = 'reading' | 'meaning' | 'rating' | 'practice';
+export type InstructionVisualType = 'reading' | 'meaning' | 'rating' | 'pauseReview' | 'practice';

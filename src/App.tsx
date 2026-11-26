@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BackgroundSurveyForm, SurveyForm } from './components/Forms';
+import { PauseReviewForm } from './components/PauseReviewForm';
 import {
   Badge, BackgroundGlow, CardShell, ConsentCheck, InfoCard,
   InstructionIllustration, PrimaryButton, SecondaryButton, SpaceKeyBadge,
@@ -10,22 +11,25 @@ import {
   pickBestAudioMimeType, sanitizeFilenamePart,
 } from './experiment/files';
 import {
-  createBackgroundSurveyCsvBlob, createResultsCsvBlob, createResultsJsonBlob,
+  createBackgroundSurveyCsvBlob, createPausesCsvBlob,
+  createResultsCsvBlob, createResultsJsonBlob,
 } from './experiment/results';
+import { analyzeReadingAudio } from './experiment/pauseAnalysis';
 import {
   getBrowserLabel, getPracticeType, getStimulusScript,
   MAIN_STIMULI, PRACTICE_STIMULI, shuffle,
 } from './experiment/stimuli';
 import type {
   BackgroundSurveyResponse, ExperimentMeta, ExperimentMode,
-  InstructionReturnTarget, InstructionVisualType, Phase, SurveyResponse,
+  InstructionReturnTarget, InstructionVisualType, PauseDetectionState,
+  PauseReview, Phase, SurveyResponse,
   TempMeaningRecording, TempReadingRecording, TrialResult, ZipFileInput,
 } from './experiment/types';
 
 /**
  * Katakana Reading Experiment MVP (Light Theme + Instructions + Practice)
  * Flow:
- * setup -> experiment info -> consent -> instructions -> practice confirmation -> practice -> main confirmation -> main -> background survey -> done
+ * setup -> experiment info -> consent -> instructions -> practice confirmation -> practice -> main confirmation -> main -> pause review -> background survey -> done
  * Loop: standby -> countdown -> recording(read aloud) -> meaningRecording(oral meaning) -> survey(likert)
  */
 
@@ -83,6 +87,12 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
     visual: 'rating',
   },
   {
+    badge: 'Step 4',
+    title: '本番の最後にポーズを確認します',
+    body: '本番の単語をすべて読み終えたあと、録音を再生してポーズ候補の位置を確認し、理由を選びます。候補が正しくない場合もそのように回答できます。',
+    visual: 'pauseReview',
+  },
+  {
     badge: 'Practice',
     title: 'まずは練習から始めます',
     body: '本番の前に、同じ流れで3回練習します。操作に慣れてから本番に進みます。',
@@ -113,6 +123,7 @@ function App() {
 
   const [practiceResults, setPracticeResults] = useState<TrialResult[]>([]);
   const [mainResults, setMainResults] = useState<TrialResult[]>([]);
+  const [pauseDetections, setPauseDetections] = useState<Record<string, PauseDetectionState>>({});
   const [backgroundSurvey, setBackgroundSurvey] = useState<BackgroundSurveyResponse | null>(null);
   const [meta, setMeta] = useState<ExperimentMeta | null>(null);
 
@@ -123,6 +134,7 @@ function App() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
   const meaningAutoStartKeyRef = useRef('');
+  const pauseRequestIdsRef = useRef<Record<string, number>>({});
 
   const activeStimuli = mode === 'practice' ? orderedPracticeStimuli : orderedMainStimuli;
   const currentStimulus = activeStimuli[currentTrialIndex];
@@ -256,6 +268,8 @@ function App() {
     setMode('main');
     setCurrentTrialIndex(0);
     setMainResults([]);
+    setPauseDetections({});
+    pauseRequestIdsRef.current = {};
     setCountdown(3);
     setPhase('standby');
   }
@@ -279,6 +293,20 @@ function App() {
 
   const readingChunksRef = useRef<Blob[]>([]);
   const meaningChunksRef = useRef<Blob[]>([]);
+
+  const analyzeReading = useCallback((stimulusId: string, blob: Blob) => {
+    const requestId = (pauseRequestIdsRef.current[stimulusId] ?? 0) + 1;
+    pauseRequestIdsRef.current[stimulusId] = requestId;
+    setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'loading' } }));
+    void analyzeReadingAudio(blob).then((analysis) => {
+      if (pauseRequestIdsRef.current[stimulusId] !== requestId) return;
+      setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'ready', analysis } }));
+    }).catch((error: unknown) => {
+      if (pauseRequestIdsRef.current[stimulusId] !== requestId) return;
+      const message = error instanceof Error ? error.message : '不明なエラー';
+      setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'error', message } }));
+    });
+  }, []);
 
   const createRecorder = useCallback(() => {
     const stream = mediaStreamRef.current;
@@ -318,6 +346,7 @@ function App() {
     recorder.onstop = () => {
       const stopMs = performance.now();
       const blob = new Blob(readingChunksRef.current, { type: mimeType });
+      if (mode === 'main') analyzeReading(stimulus.id, blob);
       setTempReading((prev) => prev ? { ...prev, recordStopMs: stopMs, audioBlob: blob } : prev);
       setTempMeaning(null);
       setIsMeaningRecording(false);
@@ -335,7 +364,7 @@ function App() {
       audioFile: filename,
     });
     setPhase('recording');
-  }, [activeStimuli, createRecorder, currentTrialIndex, mode]);
+  }, [activeStimuli, analyzeReading, createRecorder, currentTrialIndex, mode]);
 
   function stopReadingRecording() {
     const recorder = mediaRecorderRef.current;
@@ -471,6 +500,7 @@ function App() {
       meaningAudioFile: tempMeaning.audioFile || 'meaning.webm',
       meaningAudioBlob: tempMeaning.audioBlob,
       responses: response,
+      pauseReview: null,
     };
 
     setTempReading(null);
@@ -491,13 +521,26 @@ function App() {
       setMainResults((prev) => [...prev, result]);
       const isLast = currentTrialIndex >= orderedMainStimuli.length - 1;
       if (isLast) {
-        setPhase('backgroundSurvey');
+        setPhase('pauseReview');
       } else {
         setCurrentTrialIndex((prev) => prev + 1);
         setCountdown(3);
         setPhase('standby');
       }
     }
+  }
+
+  function retryPauseAnalysis(stimulusId: string) {
+    const trial = mainResults.find((item) => item.stimulusId === stimulusId);
+    if (trial) analyzeReading(stimulusId, trial.audioBlob);
+  }
+
+  function completePauseReview(reviews: Record<string, PauseReview>) {
+    setMainResults((previous) => previous.map((trial) => ({
+      ...trial,
+      pauseReview: reviews[trial.stimulusId],
+    })));
+    setPhase('backgroundSurvey');
   }
 
   const startCountdown = useCallback(() => {
@@ -545,6 +588,10 @@ function App() {
     if (backgroundBlob) {
       downloadBlob(backgroundBlob, `${meta.subjectId || 'subject'}_background_survey.csv`);
     }
+    const pausesBlob = createPausesCsvBlob(meta, mainResults);
+    if (pausesBlob) {
+      downloadBlob(pausesBlob, `${meta.subjectId || 'subject'}_pauses.csv`);
+    }
   }
 
   function exportAllAudio() {
@@ -560,6 +607,7 @@ function App() {
     const resultsBlob = createResultsJsonBlob(meta, backgroundSurvey, practiceResults, mainResults);
     const csvBlob = createResultsCsvBlob(meta, practiceResults, mainResults);
     const backgroundCsvBlob = createBackgroundSurveyCsvBlob(meta, backgroundSurvey);
+    const pausesCsvBlob = createPausesCsvBlob(meta, mainResults);
     if (!resultsBlob || !csvBlob) return;
 
     const allResults = [...practiceResults, ...mainResults];
@@ -575,6 +623,10 @@ function App() {
       ...(backgroundCsvBlob ? [{
         filename: `${meta.subjectId || 'subject'}_background_survey.csv`,
         blob: backgroundCsvBlob,
+      }] : []),
+      ...(pausesCsvBlob ? [{
+        filename: `${meta.subjectId || 'subject'}_pauses.csv`,
+        blob: pausesCsvBlob,
       }] : []),
       ...allResults.flatMap((r) => [
         {
@@ -939,6 +991,15 @@ function App() {
 
           {phase === 'survey' && (
             <SurveyForm stimulus={currentStimulus.text} onSubmit={submitSurvey} />
+          )}
+
+          {phase === 'pauseReview' && (
+            <PauseReviewForm
+              trials={mainResults}
+              detections={pauseDetections}
+              onRetry={retryPauseAnalysis}
+              onSubmit={completePauseReview}
+            />
           )}
 
           {phase === 'backgroundSurvey' && (

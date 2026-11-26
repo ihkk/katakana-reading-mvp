@@ -13,9 +13,10 @@ This project supports a simple experiment flow:
 5. Confirm that the participant understands the instructions before practice, with an option to review them again.
 6. Complete 3 practice trials using the same flow as the main trials.
 7. Confirm that the participant is ready for the main trials, with an option to repeat the final practice trial.
-8. Complete the main trials in randomized order.
-9. Complete a final background questionnaire about Japanese and English language experience.
-10. Download the results JSON, CSV files, and all recorded audio files.
+8. Complete the main trials in randomized order. After each reading recording, pause analysis starts in the background.
+9. After all main trials, replay each reading recording and confirm or reject every detected pause candidate. Select a reason for each confirmed pause and optionally add a note.
+10. Complete a final background questionnaire about Japanese and English language experience.
+11. Download the results JSON, CSV files, and all recorded audio files.
 
 Each trial contains:
 
@@ -49,8 +50,9 @@ The final background questionnaire records:
 - Vite
 - Tailwind CSS
 - Browser `MediaRecorder` API
+- Local Python API with Silero VAD for pause candidates
 
-There is no backend service. All recordings and result data are kept in browser memory during the session and exported through downloads at the end.
+The browser sends main-trial reading audio to a local API for pause detection. The API processes audio in memory and does not save it; recordings and participant answers remain in browser memory until exported. No cause is inferred automatically.
 
 ## Getting Started
 
@@ -60,11 +62,22 @@ Install dependencies:
 npm install
 ```
 
-Start the development server:
+In a second terminal, set up and start the local pause API (Python 3.12 recommended):
+
+```bash
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install -r server/requirements.txt
+python server/api.py
+```
+
+Start the development server in the first terminal:
 
 ```bash
 npm run dev
 ```
+
+The frontend proxies `/api/analyze` to `127.0.0.1:8765`. Keep both processes running during an experiment. A production host also needs to route this endpoint to the Python API.
 
 Build for production:
 
@@ -101,6 +114,7 @@ The ZIP contains:
 - `<subjectId>_results.json`
 - `<subjectId>_trials.csv`
 - `<subjectId>_background_survey.csv`
+- `<subjectId>_pauses.csv`
 - `audio/` folder with all reading recordings and meaning/example-sentence recordings
 
 Separate JSON-only, CSV-only, and audio-only downloads are also available as backup actions.
@@ -123,6 +137,7 @@ It contains:
 - Meaning-response recording time
 - Audio file names
 - Likert survey responses
+- Pause candidates, participant decisions, reasons, notes, and detection settings for each main trial
 
 The audio blobs themselves are not embedded in the JSON.
 
@@ -134,7 +149,11 @@ The CSV file is named:
 <subjectId>_trials.csv
 ```
 
-It contains one row per completed trial, including the stimulus, script label (`hiragana`, `katakana`, or `mixed`), practice type (`normal` or `none`), response times, survey scores, and audio file names.
+It contains one row per completed trial, including the stimulus, script label (`hiragana`, `katakana`, or `mixed`), practice type (`normal` or `none`), response times, survey scores, pause-review status and counts, and audio file names.
+
+### Pause CSV
+
+`<subjectId>_pauses.csv` contains one row per detected main-trial pause candidate, including its position, duration, participant confirmation, selected reason, note, detector version, and thresholds. The trial CSV and JSON distinguish recordings with no candidates from failed analyses. Only gaps between detected speech segments of at least 250 ms are candidates; leading and trailing silence is excluded. The demo's Silero threshold of 0.35 is used. These are candidate intervals, not word or mora alignment, and should be checked against manually annotated recordings before research use.
 
 ### Audio Files
 
@@ -169,14 +188,20 @@ Stimuli are defined in `src/experiment/stimuli.ts`.
 │   ├── App.tsx             # Experiment flow, recording, and export actions
 │   ├── components/
 │   │   ├── Forms.tsx       # Trial and background questionnaires
+│   │   ├── PauseReviewForm.tsx # Main-round pause review
 │   │   └── Ui.tsx          # Shared interface components
 │   ├── experiment/
 │   │   ├── files.ts        # Audio formats, downloads, and ZIP creation
+│   │   ├── pauseAnalysis.ts # WAV conversion and analysis API
 │   │   ├── results.ts      # JSON and CSV result formatting
 │   │   ├── stimuli.ts      # Practice and main stimuli
 │   │   └── types.ts        # Experiment data types
 │   ├── index.css           # Tailwind entry
 │   └── main.tsx            # React entry point
+├── server/
+│   ├── api.py              # Local analysis endpoint
+│   ├── pause_detector.py   # Silero VAD pause detection
+│   └── requirements.txt
 ├── vite.config.ts
 ├── package.json
 └── README.md
@@ -185,8 +210,9 @@ Stimuli are defined in `src/experiment/stimuli.ts`.
 ## Current Limitations
 
 - Data is only stored in memory until exported. Refreshing the page loses the current session.
-- There is no backend upload, participant management, or automatic backup.
+- There is no participant management or automatic backup.
 - Stimuli are hard-coded in `src/experiment/stimuli.ts`.
+- `EXPERIMENTER_SCRIPT.md` and its PDF still describe the earlier experiment flow; revise them before using this branch in a participant session.
 - The README describes the current MVP behavior, not a finalized research protocol.
 
 ## Development Notes
@@ -203,3 +229,4 @@ Before using the app in a real session, do a short test run in the target browse
 - Audio files download correctly.
 - The results JSON includes the expected number of practice and main trials.
 - Pressing `Space` reliably advances the recording steps.
+- Pause analysis completes, each candidate plays back correctly, and JSON/CSV exports contain the participant's decisions.
