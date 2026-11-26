@@ -100,6 +100,7 @@ The ZIP contains:
 
 - `<subjectId>_results.json`
 - `<subjectId>_trials.csv`
+- `<subjectId>_background_survey.csv`
 - `audio/` folder with all reading recordings and meaning/example-sentence recordings
 
 Separate JSON-only, CSV-only, and audio-only downloads are also available as backup actions.
@@ -150,7 +151,7 @@ The exact MIME type is selected from browser-supported WebM options.
 
 ## Stimuli
 
-Stimuli are currently defined directly in `src/App.tsx`.
+Stimuli are defined in `src/experiment/stimuli.ts`.
 
 - Practice stimuli: 3 items
 - Main stimuli: defined in `MAIN_STIMULI`
@@ -165,9 +166,17 @@ Stimuli are currently defined directly in `src/App.tsx`.
 │   ├── favicon.svg
 │   └── icons.svg
 ├── src/
-│   ├── App.tsx       # Experiment flow, state, stimuli, recording, export UI
-│   ├── index.css     # Tailwind entry
-│   └── main.tsx      # React entry point
+│   ├── App.tsx             # Experiment flow, recording, and export actions
+│   ├── components/
+│   │   ├── Forms.tsx       # Trial and background questionnaires
+│   │   └── Ui.tsx          # Shared interface components
+│   ├── experiment/
+│   │   ├── files.ts        # Audio formats, downloads, and ZIP creation
+│   │   ├── results.ts      # JSON and CSV result formatting
+│   │   ├── stimuli.ts      # Practice and main stimuli
+│   │   └── types.ts        # Experiment data types
+│   ├── index.css           # Tailwind entry
+│   └── main.tsx            # React entry point
 ├── vite.config.ts
 ├── package.json
 └── README.md
@@ -177,9 +186,8 @@ Stimuli are currently defined directly in `src/App.tsx`.
 
 - Data is only stored in memory until exported. Refreshing the page loses the current session.
 - There is no backend upload, participant management, or automatic backup.
-- Stimuli are hard-coded in the React component.
+- Stimuli are hard-coded in `src/experiment/stimuli.ts`.
 - The README describes the current MVP behavior, not a finalized research protocol.
-- Some legacy recording helper code remains in `src/App.tsx`; the active flow uses the `_V2` recording functions.
 
 ## Development Notes
 

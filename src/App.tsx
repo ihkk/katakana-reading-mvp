@@ -1,7 +1,26 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import illustrationStep1 from './assets/illustration_step1.png';
-import illustrationStep2 from './assets/illustration_step2.png';
-import illustrationStep3 from './assets/illustration_step3.png';
+import { BackgroundSurveyForm, SurveyForm } from './components/Forms';
+import {
+  Badge, BackgroundGlow, CardShell, ConsentCheck, InfoCard,
+  InstructionIllustration, PrimaryButton, SecondaryButton, SpaceKeyBadge,
+  StatusRow, TopBar,
+} from './components/Ui';
+import {
+  createZipBlob, downloadBlob, formatLocalTimestampForFilename,
+  pickBestAudioMimeType, sanitizeFilenamePart,
+} from './experiment/files';
+import {
+  createBackgroundSurveyCsvBlob, createResultsCsvBlob, createResultsJsonBlob,
+} from './experiment/results';
+import {
+  getBrowserLabel, getPracticeType, getStimulusScript,
+  MAIN_STIMULI, PRACTICE_STIMULI, shuffle,
+} from './experiment/stimuli';
+import type {
+  BackgroundSurveyResponse, ExperimentMeta, ExperimentMode,
+  InstructionReturnTarget, InstructionVisualType, Phase, SurveyResponse,
+  TempMeaningRecording, TempReadingRecording, TrialResult, ZipFileInput,
+} from './experiment/types';
 
 /**
  * Katakana Reading Experiment MVP (Light Theme + Instructions + Practice)
@@ -9,335 +28,6 @@ import illustrationStep3 from './assets/illustration_step3.png';
  * setup -> experiment info -> consent -> instructions -> practice confirmation -> practice -> main confirmation -> main -> background survey -> done
  * Loop: standby -> countdown -> recording(read aloud) -> meaningRecording(oral meaning) -> survey(likert)
  */
-
-type Phase =
-  | 'setup'
-  | 'experimentInfo'
-  | 'consent'
-  | 'instructions'
-  | 'practiceConfirmation'
-  | 'standby'
-  | 'countdown'
-  | 'recording'
-  | 'meaningRecording'
-  | 'survey'
-  | 'intermission'
-  | 'backgroundSurvey'
-  | 'done';
-
-type ExperimentMode = 'practice' | 'main';
-type StimulusScript = 'hiragana' | 'katakana' | 'mixed' | 'unknown';
-type PracticeType = 'normal' | 'none';
-type InstructionReturnTarget = 'practice' | 'main' | null;
-
-type StimulusItem = {
-  id: string;
-  text: string;
-};
-
-type SurveyResponse = {
-  familiarity: number;
-  confidence: number;
-  listeningFreq: number;
-  speakingFreq: number;
-  paperReadingFreq: number;
-  handwritingFreq: number;
-  screenReadingFreq: number;
-  digitalInputFreq: number;
-};
-
-type BackgroundSurveyResponse = {
-  japaneseNative: 'yes' | 'no';
-  japaneseLearningPeriod: string;
-  japaneseCertification: string;
-  englishProficiency: string;
-  otherLanguages: string;
-};
-
-type TrialResult = {
-  mode: ExperimentMode;
-  practiceType: PracticeType;
-  trialIndex: number;
-  stimulusId: string;
-  stimulusText: string;
-  stimulusScript: StimulusScript;
-  length: number;
-  stimOnsetMs: number;
-  recordStartMs: number;
-  recordStopMs: number;
-  rtKeyMs: number;
-  audioMime: string;
-  audioExt: string;
-  audioFile: string;
-  audioBlob: Blob;
-  meaningRecordStartMs: number;
-  meaningRecordStopMs: number;
-  meaningRtMs: number;
-  meaningAudioMime: string;
-  meaningAudioExt: string;
-  meaningAudioFile: string;
-  meaningAudioBlob: Blob;
-  responses: SurveyResponse;
-};
-
-type ExperimentMeta = {
-  subjectId: string;
-  startTimeIso: string;
-  endTimeIso?: string;
-  consent: {
-    participation: true;
-    audioRecording: true;
-    consentTimeIso: string;
-  };
-  audioMimeChosen?: string;
-  mainStimulusOrder: string[];
-  practiceStimulusOrder: string[];
-  browser: string;
-};
-
-type TempReadingRecording = {
-  trialIndex: number;
-  stimulus: StimulusItem;
-  stimOnsetMs: number;
-  recordStartMs: number;
-  recordStopMs?: number;
-  audioBlob?: Blob;
-  audioMime?: string;
-  audioExt?: string;
-  audioFile?: string;
-};
-
-type TempMeaningRecording = {
-  startMs?: number;
-  stopMs?: number;
-  audioBlob?: Blob;
-  audioMime?: string;
-  audioExt?: string;
-  audioFile?: string;
-};
-
-type ZipFileInput = {
-  filename: string;
-  blob: Blob;
-};
-
-// practice stimuli
-const PRACTICE_STIMULI: StimulusItem[] = [
-  { id: 'p001', text: 'パソコン' },
-  { id: 'p002', text: 'てれび' },
-  { id: 'p003', text: 'ラジオ' },
-];
-
-// formal stimuli
-const MAIN_STIMULI: StimulusItem[] = [
-  { id: 'w001', text: 'ラスト' },
-  { id: 'w002', text: 'こもの' },
-  { id: 'w003', text: 'フロア' },
-  { id: 'w004', text: 'たから' },
-  { id: 'w005', text: 'ガイドライン' },
-  { id: 'w006', text: 'おおよろこび' },
-  { id: 'w007', text: 'クリーニング' },
-  { id: 'w008', text: 'おさななじみ' },
-  { id: 'w009', text: 'スーパーマーケット' },
-  { id: 'w010', text: 'のうりんぎょぎょう' },
-  { id: 'w011', text: 'リハビリテーション' },
-  { id: 'w012', text: 'にゅうしゅつりょく' },
-];
-
-function shuffle<T>(arr: T[]): T[] {
-  const copy = [...arr];
-  for (let i = copy.length - 1; i > 0; i -= 1) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [copy[i], copy[j]] = [copy[j], copy[i]];
-  }
-  return copy;
-}
-
-function getBrowserLabel(): string {
-  if (typeof navigator === 'undefined') return 'unknown';
-  return navigator.userAgent;
-}
-
-function getStimulusScript(text: string): StimulusScript {
-  const hasHiragana = /[\u3041-\u3096]/.test(text);
-  const hasKatakana = /[\u30a1-\u30fa\u30fd-\u30ff]/.test(text);
-
-  if (hasHiragana && hasKatakana) return 'mixed';
-  if (hasHiragana) return 'hiragana';
-  if (hasKatakana) return 'katakana';
-  return 'unknown';
-}
-
-function getPracticeType(mode: ExperimentMode, trialIndex: number): PracticeType {
-  void trialIndex;
-  if (mode !== 'practice') return 'none';
-  return 'normal';
-}
-
-function pickBestAudioMimeType(): { mimeType: string; ext: string } {
-  const candidates = [
-    { mimeType: 'audio/webm;codecs=opus', ext: 'webm' },
-    { mimeType: 'audio/webm', ext: 'webm' },
-  ];
-
-  for (const item of candidates) {
-    if (
-      typeof MediaRecorder !== 'undefined' &&
-      MediaRecorder.isTypeSupported(item.mimeType)
-    ) {
-      return item;
-    }
-  }
-
-  return { mimeType: '', ext: 'webm' };
-}
-
-function downloadBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-
-  setTimeout(() => {
-    URL.revokeObjectURL(url);
-  }, 3000);
-}
-
-const CRC32_TABLE = new Uint32Array(256).map((_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) {
-    value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  }
-  return value >>> 0;
-});
-
-function calculateCrc32(bytes: Uint8Array) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) {
-    crc = CRC32_TABLE[(crc ^ byte) & 0xff] ^ (crc >>> 8);
-  }
-  return (crc ^ 0xffffffff) >>> 0;
-}
-
-function writeUint16(output: number[], value: number) {
-  output.push(value & 0xff, (value >>> 8) & 0xff);
-}
-
-function writeUint32(output: number[], value: number) {
-  output.push(
-    value & 0xff,
-    (value >>> 8) & 0xff,
-    (value >>> 16) & 0xff,
-    (value >>> 24) & 0xff,
-  );
-}
-
-function getDosDateTime(date: Date) {
-  const year = Math.max(date.getFullYear(), 1980);
-  const dosTime =
-    (date.getHours() << 11) |
-    (date.getMinutes() << 5) |
-    Math.floor(date.getSeconds() / 2);
-  const dosDate =
-    ((year - 1980) << 9) |
-    ((date.getMonth() + 1) << 5) |
-    date.getDate();
-
-  return { dosDate, dosTime };
-}
-
-function formatLocalTimestampForFilename(date: Date) {
-  const pad = (value: number) => String(value).padStart(2, '0');
-  return [
-    date.getFullYear(),
-    pad(date.getMonth() + 1),
-    pad(date.getDate()),
-    '_',
-    pad(date.getHours()),
-    pad(date.getMinutes()),
-    pad(date.getSeconds()),
-  ].join('');
-}
-
-function sanitizeFilenamePart(value: string) {
-  return value.trim().replace(/[^a-zA-Z0-9_-]/g, '_') || 'subject';
-}
-
-async function createZipBlob(files: ZipFileInput[]) {
-  const encoder = new TextEncoder();
-  const now = new Date();
-  const { dosDate, dosTime } = getDosDateTime(now);
-  const chunks: BlobPart[] = [];
-  const centralDirectory: number[] = [];
-  let offset = 0;
-
-  for (const file of files) {
-    const filenameBytes = encoder.encode(file.filename);
-    const data = new Uint8Array(await file.blob.arrayBuffer());
-    const crc32 = calculateCrc32(data);
-    const localHeader: number[] = [];
-
-    writeUint32(localHeader, 0x04034b50);
-    writeUint16(localHeader, 20);
-    writeUint16(localHeader, 0x0800);
-    writeUint16(localHeader, 0);
-    writeUint16(localHeader, dosTime);
-    writeUint16(localHeader, dosDate);
-    writeUint32(localHeader, crc32);
-    writeUint32(localHeader, data.byteLength);
-    writeUint32(localHeader, data.byteLength);
-    writeUint16(localHeader, filenameBytes.byteLength);
-    writeUint16(localHeader, 0);
-
-    chunks.push(new Uint8Array(localHeader), filenameBytes, data);
-
-    writeUint32(centralDirectory, 0x02014b50);
-    writeUint16(centralDirectory, 20);
-    writeUint16(centralDirectory, 20);
-    writeUint16(centralDirectory, 0x0800);
-    writeUint16(centralDirectory, 0);
-    writeUint16(centralDirectory, dosTime);
-    writeUint16(centralDirectory, dosDate);
-    writeUint32(centralDirectory, crc32);
-    writeUint32(centralDirectory, data.byteLength);
-    writeUint32(centralDirectory, data.byteLength);
-    writeUint16(centralDirectory, filenameBytes.byteLength);
-    writeUint16(centralDirectory, 0);
-    writeUint16(centralDirectory, 0);
-    writeUint16(centralDirectory, 0);
-    writeUint16(centralDirectory, 0);
-    writeUint32(centralDirectory, 0);
-    writeUint32(centralDirectory, offset);
-    centralDirectory.push(...filenameBytes);
-
-    offset += localHeader.length + filenameBytes.byteLength + data.byteLength;
-  }
-
-  const centralDirectoryOffset = offset;
-  const centralDirectoryBytes = new Uint8Array(centralDirectory);
-  chunks.push(centralDirectoryBytes);
-  offset += centralDirectoryBytes.byteLength;
-
-  const endRecord: number[] = [];
-  writeUint32(endRecord, 0x06054b50);
-  writeUint16(endRecord, 0);
-  writeUint16(endRecord, 0);
-  writeUint16(endRecord, files.length);
-  writeUint16(endRecord, files.length);
-  writeUint32(endRecord, centralDirectoryBytes.byteLength);
-  writeUint32(endRecord, centralDirectoryOffset);
-  writeUint16(endRecord, 0);
-  chunks.push(new Uint8Array(endRecord));
-
-  return new Blob(chunks, { type: 'application/zip' });
-}
-
-function likertOptions() {
-  return [1, 2, 3, 4, 5];
-}
 
 function getStimulusTextSizeClass(text: string) {
   const length = text.length;
@@ -348,14 +38,7 @@ function getStimulusTextSizeClass(text: string) {
   return 'text-4xl sm:text-5xl lg:text-6xl';
 }
 
-type SurveyQuestion = {
-  key: keyof SurveyResponse;
-  prompt: (stimulus: string) => React.ReactNode;
-  lowLabel: string;
-  highLabel: string;
-};
 
-type InstructionVisualType = 'reading' | 'meaning' | 'rating' | 'practice';
 
 type InstructionPage = {
   badge: string;
@@ -365,98 +48,6 @@ type InstructionPage = {
   warning?: string;
   visual: InstructionVisualType;
 };
-
-const SURVEY_QUESTIONS: SurveyQuestion[] = [
-  {
-    key: 'familiarity',
-    prompt: (stimulus) => `「${stimulus}」という単語について、\nどのくらいなじみがありますか`,
-    lowLabel: 'まったくなじみがない',
-    highLabel: 'とてもなじみがある',
-  },
-  {
-    key: 'confidence',
-    prompt: (stimulus) => `「${stimulus}」という単語の意味の説明や例文作成に、\nどのくらい自信がありますか`,
-    lowLabel: 'まったく自信がない',
-    highLabel: 'とても自信がある',
-  },
-  {
-    key: 'listeningFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、会話・授業・動画・ニュースなどで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>聞き</SurveyVerb>ますか
-      </>
-    ),
-    lowLabel: 'ほとんど聞かない',
-    highLabel: 'とてもよく聞く',
-  },
-  {
-    key: 'speakingFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、会話や発表などで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>発話</SurveyVerb>しますか
-      </>
-    ),
-    lowLabel: 'ほとんど発話しない',
-    highLabel: 'とてもよく発話する',
-  },
-  {
-    key: 'paperReadingFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、本・新聞・紙の資料などで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
-      </>
-    ),
-    lowLabel: 'ほとんど見ない・読まない',
-    highLabel: 'とてもよく見る・読む',
-  },
-  {
-    key: 'handwritingFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、手書きで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>書き</SurveyVerb>ますか
-      </>
-    ),
-    lowLabel: 'ほとんど書かない',
-    highLabel: 'とてもよく書く',
-  },
-  {
-    key: 'screenReadingFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、ウェブサイト・SNS・電子書籍などの画面で、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
-      </>
-    ),
-    lowLabel: 'ほとんど見ない・読まない',
-    highLabel: 'とてもよく見る・読む',
-  },
-  {
-    key: 'digitalInputFreq',
-    prompt: (stimulus) => (
-      <>
-        普段、スマートフォンやPCで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>入力</SurveyVerb>しますか
-      </>
-    ),
-    lowLabel: 'ほとんど入力しない',
-    highLabel: 'とてもよく入力する',
-  },
-];
-
-const OTHER_LANGUAGE_OPTIONS = [
-  '中国語',
-  '韓国語',
-  'フランス語',
-  'オランダ語',
-  'ドイツ語',
-  'スペイン語',
-  'ポルトガル語',
-  'その他',
-];
 
 const INSTRUCTION_PAGES: InstructionPage[] = [
   {
@@ -686,7 +277,10 @@ function App() {
     setPhase('instructions');
   }
 
-  function createRecorder() {
+  const readingChunksRef = useRef<Blob[]>([]);
+  const meaningChunksRef = useRef<Blob[]>([]);
+
+  const createRecorder = useCallback(() => {
     const stream = mediaStreamRef.current;
     if (!stream) {
       throw new Error('Microphone stream not ready');
@@ -702,12 +296,9 @@ function App() {
       mimeType: chosen.mimeType || recorder.mimeType || 'audio/webm',
       ext: chosen.ext || 'webm',
     };
-  }
+  }, []);
 
-  const readingChunksRef = useRef<Blob[]>([]);
-  const meaningChunksRef = useRef<Blob[]>([]);
-
-  function beginReadingRecording_V2() {
+  const beginReadingRecording = useCallback(() => {
     const stimulus = activeStimuli[currentTrialIndex];
     readingChunksRef.current = [];
 
@@ -744,15 +335,15 @@ function App() {
       audioFile: filename,
     });
     setPhase('recording');
-  }
+  }, [activeStimuli, createRecorder, currentTrialIndex, mode]);
 
-  function stopReadingRecording_V2() {
+  function stopReadingRecording() {
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state !== 'recording') return;
     recorder.stop();
   }
 
-  function startMeaningRecording_V2() {
+  const startMeaningRecording = useCallback(() => {
     meaningChunksRef.current = [];
     const { recorder, mimeType, ext } = createRecorder();
     const prefix = mode === 'practice' ? 'practice' : 'trial';
@@ -782,9 +373,9 @@ function App() {
     });
     setIsMeaningRecording(true);
     recorder.start(250);
-  }
+  }, [createRecorder, currentTrialIndex, mode]);
 
-  function stopMeaningRecording_V2() {
+  function stopMeaningRecording() {
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state !== 'recording') return;
     recorder.stop();
@@ -795,7 +386,7 @@ function App() {
 
     const timer = window.setTimeout(() => {
       if (countdown <= 1) {
-        beginReadingRecording_V2();
+        beginReadingRecording();
         return;
       }
 
@@ -803,7 +394,7 @@ function App() {
     }, 1000);
 
     return () => window.clearTimeout(timer);
-  }, [phase, countdown, beginReadingRecording_V2]);
+  }, [phase, countdown, beginReadingRecording]);
 
   useEffect(() => {
     if (phase !== 'recording') return;
@@ -811,7 +402,7 @@ function App() {
     function onKeyDown(event: KeyboardEvent) {
       if (event.code !== 'Space') return;
       event.preventDefault();
-      stopReadingRecording_V2();
+      stopReadingRecording();
     }
 
     window.addEventListener('keydown', onKeyDown);
@@ -826,11 +417,11 @@ function App() {
 
     const timer = window.setTimeout(() => {
       meaningAutoStartKeyRef.current = trialKey;
-      startMeaningRecording_V2();
+      startMeaningRecording();
     }, 150);
 
     return () => window.clearTimeout(timer);
-  }, [phase, mode, currentTrialIndex, isMeaningRecording, tempMeaning?.audioBlob, startMeaningRecording_V2]);
+  }, [phase, mode, currentTrialIndex, isMeaningRecording, tempMeaning?.audioBlob, startMeaningRecording]);
 
   useEffect(() => {
     if (phase !== 'meaningRecording') return;
@@ -838,7 +429,7 @@ function App() {
     function onKeyDown(event: KeyboardEvent) {
       if (event.code !== 'Space' || !isMeaningRecording) return;
       event.preventDefault();
-      stopMeaningRecording_V2();
+      stopMeaningRecording();
     }
 
     window.addEventListener('keydown', onKeyDown);
@@ -937,138 +528,20 @@ function App() {
     setPhase('done');
   }
 
-  function createResultsJsonBlob() {
-    if (!meta) return null;
-    const formatTrials = (trials: TrialResult[]) => trials.map((r) => ({
-      mode: r.mode,
-      practiceType: r.practiceType,
-      trialIndex: r.trialIndex,
-      stimulusId: r.stimulusId,
-      stimulusText: r.stimulusText,
-      stimulusScript: r.stimulusScript,
-      length: r.length,
-      rtKeyMs: r.rtKeyMs,
-      audioFile: r.audioFile,
-      meaningRtMs: r.meaningRtMs,
-      meaningAudioFile: r.meaningAudioFile,
-      responses: r.responses,
-    }));
-
-    const exportable = {
-      meta,
-      backgroundSurvey,
-      practiceTrials: formatTrials(practiceResults),
-      mainTrials: formatTrials(mainResults),
-    };
-
-    return new Blob([JSON.stringify(exportable, null, 2)], { type: 'application/json' });
-  }
-
-  function createResultsCsvBlob() {
-    if (!meta) return null;
-    const escapeCsvCell = (value: string | number | undefined) => {
-      const text = value == null ? '' : String(value);
-      return `"${text.replaceAll('"', '""')}"`;
-    };
-
-    const headers = [
-      'subjectId',
-      'mode',
-      'practiceType',
-      'trialIndex',
-      'stimulusId',
-      'stimulusText',
-      'stimulusScript',
-      'length',
-      'rtKeyMs',
-      'meaningRtMs',
-      'familiarity',
-      'confidence',
-      'listeningFreq',
-      'speakingFreq',
-      'paperReadingFreq',
-      'handwritingFreq',
-      'screenReadingFreq',
-      'digitalInputFreq',
-      'audioFile',
-      'meaningAudioFile',
-    ];
-    const allResults = [...practiceResults, ...mainResults];
-    const rows = allResults.map((r) => [
-      meta.subjectId,
-      r.mode,
-      r.practiceType,
-      r.trialIndex,
-      r.stimulusId,
-      r.stimulusText,
-      r.stimulusScript,
-      r.length,
-      Math.round(r.rtKeyMs),
-      Math.round(r.meaningRtMs),
-      r.responses.familiarity,
-      r.responses.confidence,
-      r.responses.listeningFreq,
-      r.responses.speakingFreq,
-      r.responses.paperReadingFreq,
-      r.responses.handwritingFreq,
-      r.responses.screenReadingFreq,
-      r.responses.digitalInputFreq,
-      r.audioFile,
-      r.meaningAudioFile,
-    ]);
-    const csv = [
-      headers.map(escapeCsvCell).join(','),
-      ...rows.map((row) => row.map(escapeCsvCell).join(',')),
-    ].join('\n');
-
-    return new Blob([`\uFEFF${csv}\n`], { type: 'text/csv;charset=utf-8' });
-  }
-
-  function createBackgroundSurveyCsvBlob() {
-    if (!meta || !backgroundSurvey) return null;
-    const escapeCsvCell = (value: string | number | undefined) => {
-      const text = value == null ? '' : String(value);
-      return `"${text.replaceAll('"', '""')}"`;
-    };
-
-    const headers = [
-      'subjectId',
-      'japaneseNative',
-      'japaneseLearningPeriod',
-      'japaneseCertification',
-      'englishProficiency',
-      'otherLanguages',
-    ];
-    const row = [
-      meta.subjectId,
-      backgroundSurvey.japaneseNative,
-      backgroundSurvey.japaneseLearningPeriod,
-      backgroundSurvey.japaneseCertification,
-      backgroundSurvey.englishProficiency,
-      backgroundSurvey.otherLanguages,
-    ];
-    const csv = [
-      headers.map(escapeCsvCell).join(','),
-      row.map(escapeCsvCell).join(','),
-    ].join('\n');
-
-    return new Blob([`\uFEFF${csv}\n`], { type: 'text/csv;charset=utf-8' });
-  }
-
   function exportResultsJson() {
     if (!meta) return;
-    const blob = createResultsJsonBlob();
+    const blob = createResultsJsonBlob(meta, backgroundSurvey, practiceResults, mainResults);
     if (!blob) return;
     downloadBlob(blob, `${meta.subjectId || 'subject'}_results.json`);
   }
 
   function exportResultsCsv() {
     if (!meta) return;
-    const blob = createResultsCsvBlob();
+    const blob = createResultsCsvBlob(meta, practiceResults, mainResults);
     if (!blob) return;
     downloadBlob(blob, `${meta.subjectId || 'subject'}_trials.csv`);
 
-    const backgroundBlob = createBackgroundSurveyCsvBlob();
+    const backgroundBlob = createBackgroundSurveyCsvBlob(meta, backgroundSurvey);
     if (backgroundBlob) {
       downloadBlob(backgroundBlob, `${meta.subjectId || 'subject'}_background_survey.csv`);
     }
@@ -1084,9 +557,9 @@ function App() {
 
   async function exportAllDataZip() {
     if (!meta) return;
-    const resultsBlob = createResultsJsonBlob();
-    const csvBlob = createResultsCsvBlob();
-    const backgroundCsvBlob = createBackgroundSurveyCsvBlob();
+    const resultsBlob = createResultsJsonBlob(meta, backgroundSurvey, practiceResults, mainResults);
+    const csvBlob = createResultsCsvBlob(meta, practiceResults, mainResults);
+    const backgroundCsvBlob = createBackgroundSurveyCsvBlob(meta, backgroundSurvey);
     if (!resultsBlob || !csvBlob) return;
 
     const allResults = [...practiceResults, ...mainResults];
@@ -1214,7 +687,7 @@ function App() {
                       東京大学 大学院新領域創成科学研究科 人間環境学専攻
                     </p>
                     <p className="mt-5 text-4xl font-semibold leading-[1.35] text-slate-900">
-                      革新的学びの創造学寄付講座　修士課程1年
+                      革新的学びの創造学寄付講座{'　'}修士課程1年
                     </p>
                   </div>
                 </div>
@@ -1532,556 +1005,5 @@ function App() {
 
 // ---- Sub Components ----
 
-function SpaceKeyBadge() {
-  return (
-    <span className="mx-1 inline-flex whitespace-nowrap rounded-xl border border-sky-200 bg-sky-50 px-3 py-1 font-semibold text-sky-900 shadow-sm">
-      Space キー
-    </span>
-  );
-}
-
-function SurveyVerb({ children }: { children: React.ReactNode }) {
-  return <strong className="font-extrabold text-slate-950">{children}</strong>;
-}
-
-function InstructionIllustration({ type }: { type: InstructionVisualType }) {
-  const illustrationSrcByType: Partial<Record<InstructionVisualType, string>> = {
-    reading: illustrationStep1,
-    meaning: illustrationStep2,
-    rating: illustrationStep3,
-  };
-  const illustrationSrc = illustrationSrcByType[type];
-
-  if (type === 'practice') {
-    return (
-      <div className="rounded-[2rem] border border-amber-100 bg-amber-50 p-6 shadow-inner">
-        <div className="space-y-4 rounded-3xl bg-white p-6 shadow-sm">
-          <div className="grid grid-cols-3 gap-3">
-            {['読む', '答える', '選ぶ'].map((label, index) => (
-              <div key={label} className="rounded-2xl border border-slate-200 bg-slate-50 px-3 py-4 text-center">
-                <div className="mx-auto mb-2 flex h-9 w-9 items-center justify-center rounded-full bg-amber-400 text-2xl font-semibold text-white">
-                  {index + 1}
-                </div>
-                <div className="text-2xl font-semibold text-slate-800">{label}</div>
-              </div>
-            ))}
-          </div>
-          <div className="rounded-3xl border border-amber-200 bg-amber-50 px-5 py-4 text-center text-2xl font-semibold leading-8 text-amber-900">
-            本番前に練習します
-          </div>
-        </div>
-      </div>
-    );
-  }
-
-  return (
-    <div
-      className="flex min-h-72 items-center justify-center overflow-hidden rounded-[2rem] border border-slate-200 bg-slate-50"
-      data-illustration-slot={type}
-    >
-      <img
-        src={illustrationSrc}
-        alt=""
-        className="h-full max-h-[360px] w-full object-contain"
-        aria-hidden="true"
-      />
-    </div>
-  );
-}
-
-function SurveyForm({
-  stimulus,
-  onSubmit,
-}: {
-  stimulus: string;
-  onSubmit: (response: SurveyResponse) => void;
-}) {
-  const [responses, setResponses] = useState<Partial<SurveyResponse>>({});
-  const [questionIndex, setQuestionIndex] = useState(0);
-  const [isAdvancing, setIsAdvancing] = useState(false);
-  const advanceTimerRef = useRef<number | null>(null);
-
-  const currentQuestion = SURVEY_QUESTIONS[questionIndex];
-  const currentValue = responses[currentQuestion.key] ?? null;
-  const isLastQuestion = questionIndex === SURVEY_QUESTIONS.length - 1;
-
-  useEffect(() => {
-    return () => {
-      if (advanceTimerRef.current != null) {
-        window.clearTimeout(advanceTimerRef.current);
-      }
-    };
-  }, []);
-
-  function selectResponse(value: number) {
-    if (isAdvancing) return;
-
-    const nextResponses = {
-      ...responses,
-      [currentQuestion.key]: value,
-    };
-
-    setResponses(nextResponses);
-    setIsAdvancing(true);
-
-    if (advanceTimerRef.current != null) {
-      window.clearTimeout(advanceTimerRef.current);
-    }
-
-    if (!isLastQuestion) {
-      advanceTimerRef.current = window.setTimeout(() => {
-        setQuestionIndex((prev) => prev + 1);
-        setIsAdvancing(false);
-        advanceTimerRef.current = null;
-      }, 280);
-      return;
-    }
-
-    const completed = SURVEY_QUESTIONS.every((question) => nextResponses[question.key] != null);
-    if (!completed) {
-      setIsAdvancing(false);
-      alert('未回答の質問があります。');
-      return;
-    }
-
-    advanceTimerRef.current = window.setTimeout(() => {
-      onSubmit({
-        familiarity: nextResponses.familiarity!,
-        confidence: nextResponses.confidence!,
-        listeningFreq: nextResponses.listeningFreq!,
-        speakingFreq: nextResponses.speakingFreq!,
-        paperReadingFreq: nextResponses.paperReadingFreq!,
-        handwritingFreq: nextResponses.handwritingFreq!,
-        screenReadingFreq: nextResponses.screenReadingFreq!,
-        digitalInputFreq: nextResponses.digitalInputFreq!,
-      });
-      advanceTimerRef.current = null;
-    }, 280);
-  }
-
-  return (
-    <CardShell className="max-w-7xl">
-      <div className="space-y-8">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
-          <div className="space-y-3">
-            <h2 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">アンケート</h2>
-          </div>
-          <div className="rounded-2xl border border-slate-200 bg-slate-50 px-4 py-3 text-2xl font-semibold text-slate-600">
-            {questionIndex + 1} / {SURVEY_QUESTIONS.length}
-          </div>
-        </div>
-
-        <LikertQuestion
-          prompt={currentQuestion.prompt(stimulus)}
-          lowLabel={currentQuestion.lowLabel}
-          highLabel={currentQuestion.highLabel}
-          value={currentValue}
-          onChange={selectResponse}
-          disabled={isAdvancing}
-        />
-
-        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <SecondaryButton
-            onClick={() => setQuestionIndex((prev) => Math.max(prev - 1, 0))}
-            disabled={questionIndex === 0 || isAdvancing}
-          >
-            戻る
-          </SecondaryButton>
-          <p className="text-2xl leading-9 text-slate-500">
-            {isLastQuestion ? 'マウスで数字を選ぶと次の単語に進みます。' : 'マウスで数字を選ぶと次の質問に進みます。'}
-          </p>
-        </div>
-      </div>
-    </CardShell>
-  );
-}
-
-function BackgroundSurveyForm({
-  onSubmit,
-}: {
-  onSubmit: (response: BackgroundSurveyResponse) => void;
-}) {
-  const [japaneseNative, setJapaneseNative] = useState<BackgroundSurveyResponse['japaneseNative'] | ''>('');
-  const [japaneseLearningPeriod, setJapaneseLearningPeriod] = useState('');
-  const [japaneseCertification, setJapaneseCertification] = useState('');
-  const [englishProficiency, setEnglishProficiency] = useState('');
-  const [selectedOtherLanguages, setSelectedOtherLanguages] = useState<string[]>([]);
-  const [otherLanguageDetail, setOtherLanguageDetail] = useState('');
-
-  const trimmedLearningPeriod = japaneseLearningPeriod.trim();
-  const trimmedCertification = japaneseCertification.trim();
-  const trimmedEnglish = englishProficiency.trim();
-  const trimmedOtherLanguageDetail = otherLanguageDetail.trim();
-  const needsOtherLanguageDetail = selectedOtherLanguages.includes('その他');
-  const canSubmit =
-    japaneseNative !== '' &&
-    (japaneseNative === 'yes' || trimmedLearningPeriod.length > 0) &&
-    (japaneseNative === 'yes' || trimmedCertification.length > 0) &&
-    (!needsOtherLanguageDetail || trimmedOtherLanguageDetail.length > 0);
-
-  function toggleOtherLanguage(language: string) {
-    setSelectedOtherLanguages((prev) => (
-      prev.includes(language)
-        ? prev.filter((item) => item !== language)
-        : [...prev, language]
-    ));
-  }
-
-  function formatOtherLanguages() {
-    const selected = selectedOtherLanguages.filter((language) => language !== 'その他');
-    if (needsOtherLanguageDetail) {
-      selected.push(`その他: ${trimmedOtherLanguageDetail}`);
-    }
-    return selected.length > 0 ? selected.join('; ') : 'なし';
-  }
-
-  function submit(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (japaneseNative === '' || !canSubmit) {
-      alert('未回答の項目があります。');
-      return;
-    }
-
-    onSubmit({
-      japaneseNative,
-      japaneseLearningPeriod: japaneseNative === 'yes' ? '母語' : trimmedLearningPeriod,
-      japaneseCertification: japaneseNative === 'yes' ? '母語のため該当なし' : trimmedCertification,
-      englishProficiency: trimmedEnglish,
-      otherLanguages: formatOtherLanguages(),
-    });
-  }
-
-  return (
-    <CardShell className="max-w-7xl">
-      <form className="space-y-8" onSubmit={submit}>
-        <div className="space-y-3">
-          <h2 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">背景アンケート</h2>
-          <p className="text-2xl leading-9 text-slate-600">
-            最後に、言語背景について回答してください。
-          </p>
-        </div>
-
-        <div className="space-y-5 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-          <fieldset className="space-y-4">
-            <legend className="text-3xl font-semibold text-slate-900">日本語は母語ですか</legend>
-            <div className="grid gap-3 sm:grid-cols-2">
-              <ChoiceButton
-                selected={japaneseNative === 'yes'}
-                onClick={() => setJapaneseNative('yes')}
-              >
-                はい
-              </ChoiceButton>
-              <ChoiceButton
-                selected={japaneseNative === 'no'}
-                onClick={() => setJapaneseNative('no')}
-              >
-                いいえ
-              </ChoiceButton>
-            </div>
-          </fieldset>
-
-          {japaneseNative === 'no' && (
-            <>
-              <LabeledTextInput
-                label="日本語の学習期間"
-                value={japaneseLearningPeriod}
-                onChange={setJapaneseLearningPeriod}
-                placeholder="例: 3年、6か月"
-              />
-
-              <LabeledTextInput
-                label="日本語の資格・試験"
-                value={japaneseCertification}
-                onChange={setJapaneseCertification}
-                placeholder="例: JLPT N1、J.TEST 700点、なし"
-              />
-            </>
-          )}
-
-          <LabeledTextInput
-            label="英語能力・試験"
-            value={englishProficiency}
-            onChange={setEnglishProficiency}
-            placeholder="例: TOEIC 800点、TOEFL iBT 90、IELTS 6.5、英検準1級、なし"
-          />
-
-          <fieldset className="space-y-4">
-            <legend className="text-3xl font-semibold text-slate-900">その他に使用できる言語</legend>
-            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-              {OTHER_LANGUAGE_OPTIONS.map((language) => (
-                <MultiChoiceButton
-                  key={language}
-                  selected={selectedOtherLanguages.includes(language)}
-                  onClick={() => toggleOtherLanguage(language)}
-                >
-                  {language}
-                </MultiChoiceButton>
-              ))}
-            </div>
-          </fieldset>
-
-          {needsOtherLanguageDetail && (
-            <LabeledTextInput
-              label="その他の言語"
-              value={otherLanguageDetail}
-              onChange={setOtherLanguageDetail}
-              placeholder="例: イタリア語、ベトナム語"
-            />
-          )}
-        </div>
-
-        <div className="flex justify-end">
-          <PrimaryButton disabled={!canSubmit} onClick={() => undefined}>
-            回答を送信する
-          </PrimaryButton>
-        </div>
-      </form>
-    </CardShell>
-  );
-}
-
-function ChoiceButton({
-  children,
-  selected,
-  onClick,
-}: {
-  children: React.ReactNode;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`min-h-16 rounded-2xl border px-6 py-4 text-2xl font-semibold transition ${selected
-        ? 'border-sky-500 bg-sky-500 text-white shadow-lg shadow-sky-200'
-        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-        }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function ConsentCheck({
-  title,
-  children,
-  checked,
-  onChange,
-}: {
-  title: string;
-  children: React.ReactNode;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className={`flex min-h-32 cursor-pointer items-center gap-4 rounded-3xl border px-5 py-4 shadow-sm transition ${checked
-      ? 'border-sky-300 bg-sky-50'
-      : 'border-slate-200 bg-white hover:border-slate-300'
-      }`}>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-7 w-7 shrink-0 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-      />
-      <span className="space-y-1.5">
-        <span className="block text-2xl font-semibold text-slate-900">{title}</span>
-        <span className="block text-2xl leading-8 text-slate-700">{children}</span>
-      </span>
-    </label>
-  );
-}
-
-function MultiChoiceButton({
-  children,
-  selected,
-  onClick,
-}: {
-  children: React.ReactNode;
-  selected: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={`flex min-h-14 items-center justify-center rounded-2xl border px-4 py-3 text-2xl font-semibold transition ${selected
-        ? 'border-sky-500 bg-sky-500 text-white shadow-lg shadow-sky-200'
-        : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-        }`}
-      aria-pressed={selected}
-    >
-      {children}
-    </button>
-  );
-}
-
-function LabeledTextInput({
-  label,
-  value,
-  onChange,
-  placeholder,
-}: {
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <label className="block space-y-2">
-      <span className="text-3xl font-semibold text-slate-900">{label}</span>
-      <input
-        className="w-full rounded-2xl border border-slate-300 bg-white px-5 py-4 text-2xl text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-sky-500 focus:ring-2 focus:ring-sky-500/20"
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-      />
-    </label>
-  );
-}
-
-function TopBar({
-  mode,
-  progressPercent,
-}: {
-  mode: ExperimentMode;
-  progressPercent: number;
-}) {
-  return (
-    <header className="sticky top-0 z-10 mb-4">
-      <div className="rounded-full border border-slate-200 bg-white/80 px-4 py-3 shadow-sm backdrop-blur-xl sm:px-6">
-        <div className="h-3 overflow-hidden rounded-full bg-slate-100">
-          <div
-            className={`h-full rounded-full transition-all duration-500 ${mode === 'practice'
-              ? 'bg-gradient-to-r from-amber-300 to-orange-400'
-              : 'bg-gradient-to-r from-sky-400 via-cyan-400 to-emerald-400'
-              }`}
-            style={{ width: `${Math.max(progressPercent, 5)}%` }}
-          />
-        </div>
-      </div>
-    </header>
-  );
-}
-
-function CardShell({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return (
-    <section
-      className={`w-full rounded-[2rem] border border-slate-200 bg-white/90 p-6 shadow-xl shadow-slate-200/50 backdrop-blur-xl sm:p-9 ${className}`}
-    >
-      {children}
-    </section>
-  );
-}
-
-function PrimaryButton({ children, onClick, disabled = false }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex min-h-14 items-center justify-center whitespace-nowrap rounded-2xl px-6 py-4 text-2xl font-medium transition ${disabled
-        ? 'cursor-not-allowed bg-slate-100 text-slate-400'
-        : 'bg-slate-900 text-white shadow-md hover:-translate-y-0.5 hover:bg-slate-800 hover:shadow-lg active:translate-y-0'
-        }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function SecondaryButton({ children, onClick, disabled = false }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) {
-  return (
-    <button
-      onClick={onClick}
-      disabled={disabled}
-      className={`inline-flex min-h-14 items-center justify-center whitespace-nowrap rounded-2xl border px-6 py-4 text-2xl font-medium transition ${disabled
-        ? 'cursor-not-allowed border-slate-200 bg-slate-50 text-slate-400'
-        : 'border-slate-300 bg-white text-slate-700 hover:-translate-y-0.5 hover:bg-slate-50 hover:shadow-sm active:translate-y-0'
-        }`}
-    >
-      {children}
-    </button>
-  );
-}
-
-function Badge({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="inline-flex w-fit items-center rounded-full border border-sky-200 bg-sky-50 px-4 py-2 text-2xl font-semibold uppercase tracking-[0.18em] text-sky-700">
-      {children}
-    </div>
-  );
-}
-
-function StatusRow({ label, value, success = false }: { label: string; value: string; success?: boolean }) {
-  return (
-    <div className="flex items-center justify-between gap-3 rounded-2xl border border-slate-100 bg-slate-50 px-4 py-3">
-      <span className="shrink-0 text-slate-500">{label}</span>
-      <span className={`break-all text-right font-semibold ${success ? 'text-emerald-600' : 'text-slate-900'}`}>{value}</span>
-    </div>
-  );
-}
-
-function InfoCard({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="rounded-3xl border border-slate-200 bg-white p-5 shadow-sm">
-      <div className="text-2xl font-medium text-slate-500">{label}</div>
-      <div className="mt-2 text-4xl font-bold text-slate-900">{value}</div>
-    </div>
-  );
-}
-
-function LikertQuestion({
-  prompt,
-  lowLabel,
-  highLabel,
-  value,
-  onChange,
-  disabled = false,
-}: {
-  prompt: React.ReactNode;
-  lowLabel: string;
-  highLabel: string;
-  value: number | null;
-  onChange: (value: number) => void;
-  disabled?: boolean;
-}) {
-  return (
-    <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <h3 className="whitespace-pre-line text-4xl font-semibold leading-tight text-slate-900">{prompt}</h3>
-
-      <div className="mt-6 flex items-stretch justify-between gap-4 text-2xl font-semibold text-slate-800">
-        <span className="flex min-h-14 max-w-[45%] items-center rounded-2xl bg-slate-100 px-4 py-3 text-left leading-7">{lowLabel}</span>
-        <span className="flex min-h-14 max-w-[45%] items-center justify-end rounded-2xl bg-slate-100 px-4 py-3 text-right leading-7">{highLabel}</span>
-      </div>
-
-      <div className="mt-4 grid grid-cols-5 gap-2 sm:gap-3">
-        {likertOptions().map((n) => (
-          <button
-            key={n}
-            onClick={() => onChange(n)}
-            disabled={disabled}
-            className={`min-h-16 rounded-2xl border px-0 py-3 text-3xl font-semibold transition duration-150 ${value === n
-              ? 'scale-105 border-sky-500 bg-sky-500 text-white shadow-lg shadow-sky-200'
-              : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50'
-              }`}
-          >
-            {n}
-          </button>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-function BackgroundGlow() {
-  return (
-    <div className="pointer-events-none fixed inset-0 overflow-hidden">
-      <div className="absolute -left-20 top-0 h-80 w-80 rounded-full bg-sky-200/40 blur-3xl" />
-      <div className="absolute right-0 top-40 h-96 w-96 rounded-full bg-cyan-200/30 blur-3xl" />
-      <div className="absolute bottom-0 left-1/3 h-72 w-72 rounded-full bg-emerald-200/30 blur-3xl" />
-    </div>
-  );
-}
 
 export default App;
