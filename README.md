@@ -14,7 +14,7 @@ This project supports a simple experiment flow:
 6. Complete 3 practice trials using the same flow as the main trials, or select `練習をスキップする` on the setup screen to go straight to the main-trial confirmation.
 7. Confirm that the participant is ready for the main trials. If practice was completed, the final practice trial can be repeated.
 8. Complete all 36 main trials in three internally balanced blocks of 12. After each reading recording, pause analysis starts in the background.
-9. After all main trials, inspect each recording's waveform and spectrogram, replay the reading or a candidate interval, and confirm or reject every detected pause candidate. Missed pauses can be added manually. Select a reason for each confirmed pause and optionally add a note. The experimenter records a mora position or marks it indeterminate.
+9. The participant rests while the experimenter checks all recordings, adds missed intervals, records mora positions or uncertainty, and prepares a shortlist. Only shortlisted intervals are shown for participant review. If none remain, proceed to the background survey. In JSON (`decisionBy`) and the pause CSV (`decision_by`), `experimenter` identifies false detections excluded during screening and `participant` identifies answers from the interview.
 10. Complete a final background questionnaire about Japanese and English language experience.
 11. Download the results JSON, CSV files, and all recorded audio files.
 
@@ -24,7 +24,7 @@ Each trial contains:
 - A 3-second countdown.
 - A displayed stimulus string without boundary cues.
 - A reading-aloud recording, stopped by pressing `Space`.
-- Prior exposure (`ある` / `ない` / `分からない`) and whole-string meaning knowledge (`分かる` / `推測できる` / `分からない`).
+- Prior exposure (`ある` / `分からない` / `ない`) and whole-string meaning knowledge (`分かる` / `推測できる` / `分からない`).
 - A meaning recording for the same string only when the participant selects `分かる` or `推測できる`; selecting `分からない` goes directly to ratings and leaves meaning-audio fields empty.
 - One-at-a-time 1-5 Likert questions:
   - Familiarity
@@ -190,6 +190,7 @@ The 36 Experiment 2 candidate stimuli are centralized in `src/experiment/experim
 - Twelve matched triplets contain A (`existing_compound`), B (`novel_compound`) and C (`nonword`), with six hiragana and six katakana stimuli per condition.
 - A/B have a researcher-defined structural boundary. C has an empty boundary list and only a matched `targetPosition`. All positions use 1-based **mora** indexing; `targetCharacterPosition` is also stored.
 - All 36 appear once. Each block contains four per condition, six per script and two per condition/script; A/B/C of a triplet occupy separate blocks. Within-block order is seeded and searches for orders without three consecutive stimuli of one condition or adjacent shared components.
+- At least five other stimuli separate successive members of the same triplet, including across block boundaries. Short tests with fewer than six groups use a gap of one less than the number of selected groups. For example, H01 and H02 alternate in a two-group test.
 - The six possible triplet condition orders cycle with sequential numeric Subject IDs (`S001`–`S006`, etc.). Other IDs map deterministically to a condition order but do not guarantee sample-level balance. The actual order, block orders, seed and counterbalance index are saved in JSON.
 - The app shows a plain string without structure hints. The default 250 ms pause threshold remains adjustable at setup, so use the same setting for comparable sessions.
 

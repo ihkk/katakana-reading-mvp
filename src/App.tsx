@@ -62,12 +62,14 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
     title: '見聞きした経験と意味について答えます',
     body: (
       <>
-        まず、この文字列を以前に見聞きしたことがあるか、意味が分かるかを選びます。意味が分かる、または推測できる場合は声で説明してください。分からない場合は、そのままアンケートへ進みます。声での説明が終わったら
+        意味が分かる、または推測できるときは「音声で答える」を押し、説明後に
         <SpaceKeyBadge />
         を押してください。
+        <br />
+        意味が分からないときは「分からない」を選び、「アンケートへ進む」を押してください。
       </>
     ),
-    warning: '意味を声で説明する場合、その声は録音されます。',
+    warning: '意味の説明も録音します。',
     visual: 'meaning',
   },
   {
@@ -78,8 +80,8 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
   },
   {
     badge: 'Step 4',
-    title: '最後に読み方を一緒に確認します',
-    body: '本番の読み上げがすべて終わったあと、録音を一緒に聞きながら、それぞれの読み方を振り返ります。途中で少し止まったところがあれば、そのときのことを覚えている範囲で教えてください。',
+    title: '最後に読み方を一緒に\n確認します',
+    body: '本番が終わったら、こちらで録音を整理しますので、少しお休みください。そのあと、いくつかの箇所を一緒に聞きながら、読み方を振り返ります。',
     visual: 'pauseReview',
   },
   {
@@ -835,7 +837,7 @@ function App() {
                         {instructionPage.badge}
                       </div>
                       <div className="space-y-5">
-                        <h2 className="text-5xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-5xl">
+                        <h2 className="whitespace-pre-line text-5xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-5xl">
                           {instructionPage.title}
                         </h2>
                         <p className="text-3xl leading-10 text-slate-700">
@@ -856,7 +858,7 @@ function App() {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-4 gap-3" aria-label="説明ページの進捗">
+                <div className="grid grid-flow-col auto-cols-fr gap-3" aria-label="説明ページの進捗">
                   {instructionPages.map((page, index) => (
                     <div
                       key={page.badge}

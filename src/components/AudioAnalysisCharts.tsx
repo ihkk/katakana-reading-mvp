@@ -280,7 +280,6 @@ export function AudioAnalysisCharts({ audioBlob, pauses, playerRef, onSeek }: {
             <div ref={spectrumCursorRef} aria-hidden="true" className="pointer-events-none absolute bottom-[28px] left-[58px] top-[10px] w-0.5 bg-white" />
           </div>
         </div>
-        <p className="text-base text-amber-800">橙色はポーズ候補、白線は再生位置です。図をクリックするとその位置から再生できます。</p>
       </div>
     </div>
   );

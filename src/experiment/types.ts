@@ -93,6 +93,7 @@ export type PauseReason =
   | 'unknown';
 
 export type PauseAnnotation = PauseCandidate & {
+  decisionBy: 'experimenter' | 'participant';
   decision: 'confirmed' | 'rejected';
   reason: PauseReason | null;
   note: string;

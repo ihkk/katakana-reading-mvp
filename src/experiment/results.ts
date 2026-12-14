@@ -137,7 +137,7 @@ export function createPausesCsvBlob(meta: ExperimentMeta | null, mainResults: Tr
     'pause_mora_position', 'is_target_position', 'is_structural_boundary', 'is_even_mora',
     'reading_error', 'self_repair', 'decision', 'reason', 'note',
     'participant_id', 'stimulus_id', 'trial_index', 'pause_start', 'pause_end',
-    'pause_duration_ms', 'pause_reason',
+    'pause_duration_ms', 'pause_reason', 'decision_by',
   ];
   const rows = mainResults.flatMap((trial) =>
     (trial.pauseReview?.annotations ?? []).map((pause) => {
@@ -178,6 +178,7 @@ export function createPausesCsvBlob(meta: ExperimentMeta | null, mainResults: Tr
       pause.endS,
       pause.durationMs,
       pause.reason ?? '',
+      pause.decisionBy,
       ];
     }));
   const csv = [

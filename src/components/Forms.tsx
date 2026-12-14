@@ -6,8 +6,8 @@ function likertOptions() {
   return [1, 2, 3, 4, 5];
 }
 
-function SurveyVerb({ children }: { children: React.ReactNode }) {
-  return <strong className="font-extrabold text-slate-950">{children}</strong>;
+function SurveyKeyword({ children }: { children: React.ReactNode }) {
+  return <strong className="survey-keyword">{children}</strong>;
 }
 
 type SurveyQuestion = {
@@ -20,13 +20,13 @@ type SurveyQuestion = {
 const SURVEY_QUESTIONS: SurveyQuestion[] = [
   {
     key: 'familiarity',
-    prompt: (stimulus) => `「${stimulus}」について、\nどのくらいなじみがありますか`,
+    prompt: (stimulus) => <>「{stimulus}」について、<br />どのくらい<SurveyKeyword>なじみ</SurveyKeyword>がありますか</>,
     lowLabel: 'まったくなじみがない',
     highLabel: 'とてもなじみがある',
   },
   {
     key: 'confidence',
-    prompt: (stimulus) => `「${stimulus}」の意味の説明や推測に、\nどのくらい自信がありますか`,
+    prompt: (stimulus) => <>「{stimulus}」の意味の説明や推測に、<br />どのくらい<SurveyKeyword>自信</SurveyKeyword>がありますか</>,
     lowLabel: 'まったく自信がない',
     highLabel: 'とても自信がある',
   },
@@ -35,7 +35,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、会話・授業・動画・ニュースなどで、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>聞き</SurveyVerb>ますか
+        「{stimulus}」をどのくらい<SurveyKeyword>聞き</SurveyKeyword>ますか
       </>
     ),
     lowLabel: 'ほとんど聞かない',
@@ -46,7 +46,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、会話や発表などで、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>発話</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyKeyword>発話</SurveyKeyword>しますか
       </>
     ),
     lowLabel: 'ほとんど発話しない',
@@ -57,7 +57,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、本・新聞・紙の資料などで、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyKeyword>見たり読んだり</SurveyKeyword>しますか
       </>
     ),
     lowLabel: 'ほとんど見ない・読まない',
@@ -68,7 +68,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、手書きで、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>書き</SurveyVerb>ますか
+        「{stimulus}」をどのくらい<SurveyKeyword>書き</SurveyKeyword>ますか
       </>
     ),
     lowLabel: 'ほとんど書かない',
@@ -79,7 +79,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、ウェブサイト・SNS・電子書籍などの画面で、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyKeyword>見たり読んだり</SurveyKeyword>しますか
       </>
     ),
     lowLabel: 'ほとんど見ない・読まない',
@@ -90,13 +90,15 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、スマートフォンやPCで、<br />
-        「{stimulus}」をどのくらい<SurveyVerb>入力</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyKeyword>入力</SurveyKeyword>しますか
       </>
     ),
     lowLabel: 'ほとんど入力しない',
     highLabel: 'とてもよく入力する',
   },
 ];
+
+const CHOICE_SYMBOLS = ['○', '△', '×'];
 
 const OTHER_LANGUAGE_OPTIONS = [
   '中国語',
@@ -126,20 +128,24 @@ export function LexicalKnowledgeForm({
         <p className="text-4xl font-medium text-slate-800">{stimulus}</p>
         <fieldset className="space-y-3">
           <legend className="text-2xl font-medium">この文字列を以前に見聞きしたことがありますか。</legend>
-          <div className="flex flex-wrap gap-4">
-            {([['yes', 'ある'], ['no', 'ない'], ['unsure', '分からない']] as const).map(([value, label]) => (
-              <label key={value} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xl">
-                <input type="radio" name="priorExposure" checked={priorExposure === value} onChange={() => setPriorExposure(value)} />{label}
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            {([['yes', 'ある'], ['unsure', '分からない'], ['no', 'ない']] as const).map(([value, label], index) => (
+              <label key={value} className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-slate-200 py-4 text-base hover:border-sky-300 has-checked:border-sky-600 has-checked:bg-sky-50 has-focus-visible:ring-2 sm:flex-row sm:text-2xl">
+                <input className="sr-only" type="radio" name="priorExposure" checked={priorExposure === value} onChange={() => setPriorExposure(value)} />
+                <span aria-hidden="true" className="text-3xl font-semibold">{CHOICE_SYMBOLS[index]}</span>
+                {label}
               </label>
             ))}
           </div>
         </fieldset>
         <fieldset className="space-y-3">
           <legend className="text-2xl font-medium">この文字列全体の意味は分かりますか。</legend>
-          <div className="flex flex-wrap gap-4">
-            {([['known', '分かる'], ['inferred', '推測できる'], ['unknown', '分からない']] as const).map(([value, label]) => (
-              <label key={value} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xl">
-                <input type="radio" name="meaningKnowledge" checked={meaningKnowledge === value} onChange={() => setMeaningKnowledge(value)} />{label}
+          <div className="grid grid-cols-3 gap-2 sm:gap-4">
+            {([['known', '分かる'], ['inferred', '推測できる'], ['unknown', '分からない']] as const).map(([value, label], index) => (
+              <label key={value} className="flex cursor-pointer flex-col items-center justify-center gap-2 rounded-xl border-2 border-slate-200 py-4 text-base hover:border-sky-300 has-checked:border-sky-600 has-checked:bg-sky-50 has-focus-visible:ring-2 sm:flex-row sm:text-2xl">
+                <input className="sr-only" type="radio" name="meaningKnowledge" checked={meaningKnowledge === value} onChange={() => setMeaningKnowledge(value)} />
+                <span aria-hidden="true" className="text-3xl font-semibold">{CHOICE_SYMBOLS[index]}</span>
+                {label}
               </label>
             ))}
           </div>
@@ -252,7 +258,7 @@ export function SurveyForm({
             戻る
           </SecondaryButton>
           <p className="text-2xl leading-9 text-slate-500">
-            {isLastQuestion ? 'マウスで数字を選ぶと次の単語に進みます。' : 'マウスで数字を選ぶと次の質問に進みます。'}
+            {isLastQuestion ? 'マウスで数字を選ぶと、この文字列の回答が終わります。' : 'マウスで数字を選ぶと次の質問に進みます。'}
           </p>
         </div>
       </div>
@@ -492,7 +498,7 @@ function LikertQuestion({
 }) {
   return (
     <section className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
-      <h3 className="whitespace-pre-line text-4xl font-semibold leading-tight text-slate-900">{prompt}</h3>
+      <h3 className="whitespace-pre-line text-4xl font-normal leading-snug text-slate-800">{prompt}</h3>
 
       <div className="mt-6 flex items-stretch justify-between gap-4 text-2xl font-semibold text-slate-800">
         <span className="flex min-h-14 max-w-[45%] items-center rounded-2xl bg-slate-100 px-4 py-3 text-left leading-7">{lowLabel}</span>

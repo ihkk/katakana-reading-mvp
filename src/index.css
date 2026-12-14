@@ -1,1 +1,9 @@
 @import "tailwindcss";
+
+.survey-keyword {
+  font-weight: 900;
+  color: #0c4a6e;
+  -webkit-text-stroke: 0.025em currentColor;
+  background: linear-gradient(transparent 76%, #bae6fd 76%);
+  white-space: nowrap;
+}

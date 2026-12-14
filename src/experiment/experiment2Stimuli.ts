@@ -142,13 +142,23 @@ function orderPenalty(block: ScheduledStimulus[], previous: ScheduledStimulus[])
   return penalty;
 }
 
-function shuffled<T>(items: T[], rng: () => number): T[] {
-  const copy = [...items];
-  for (let index = copy.length - 1; index > 0; index -= 1) {
-    const other = Math.floor(rng() * (index + 1));
-    [copy[index], copy[other]] = [copy[other], copy[index]];
+const MIN_INTERVENING_STIMULI = 5;
+
+function shuffleBlock(block: ScheduledStimulus[], previous: ScheduledStimulus[], rng: () => number) {
+  // Each group occurs once per block. With fewer than six test groups, use
+  // the largest feasible gap. At most block.length - 1 groups can be blocked.
+  const gap = Math.min(MIN_INTERVENING_STIMULI, block.length - 1);
+  const remaining = [...block];
+  const ordered: ScheduledStimulus[] = [];
+  while (remaining.length) {
+    // Groups already drawn in this block have been removed from remaining.
+    const recent = previous.slice(Math.max(0, previous.length + ordered.length - gap));
+    const eligible = remaining.filter((item) => !recent.some((prev) => prev.groupId === item.groupId));
+    const next = eligible[Math.floor(rng() * eligible.length)];
+    ordered.push(next);
+    remaining.splice(remaining.indexOf(next), 1);
   }
-  return copy;
+  return ordered;
 }
 
 export function createExperiment2Order(subjectId: string, seed: number, testGroupIds?: string[]): {
@@ -173,11 +183,11 @@ export function createExperiment2Order(subjectId: string, seed: number, testGrou
   const rng = makeRng(seed);
   const trials: ScheduledStimulus[] = [];
   for (const block of blocks) {
-    const previous = trials.slice(-2);
-    let best = shuffled(block, rng);
+    const previous = trials.slice(-MIN_INTERVENING_STIMULI);
+    let best = shuffleBlock(block, previous, rng);
     let bestPenalty = orderPenalty(best, previous);
     for (let attempt = 0; attempt < 200 && bestPenalty > 0; attempt += 1) {
-      const candidate = shuffled(block, rng);
+      const candidate = shuffleBlock(block, previous, rng);
       const penalty = orderPenalty(candidate, previous);
       if (penalty < bestPenalty) {
         best = candidate;

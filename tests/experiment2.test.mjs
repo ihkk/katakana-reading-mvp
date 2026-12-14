@@ -52,6 +52,28 @@ test('all 36 supplied stimuli and matched metadata are valid', () => {
   }
 });
 
+test('triplets stay spaced across block boundaries for all six counterbalance orders and short tests', () => {
+  const groups = [...new Set(EXPERIMENT2_STIMULI.map((item) => item.groupId))];
+  for (let subject = 1; subject <= 6; subject += 1) {
+    for (let seed = 0; seed < 100; seed += 1) {
+      for (const count of [1, 2, 5, 6, 7, 12]) {
+        const selected = count === 12 ? undefined : groups.slice(0, count);
+        const { trials } = createExperiment2Order(`S${subject}`, seed, selected);
+        assert.equal(new Set(trials.map((item) => item.id)).size, count * 3);
+        const lastIndex = new Map();
+        for (const [index, { groupId }] of trials.entries()) {
+          if (lastIndex.has(groupId)) {
+            const intervening = index - lastIndex.get(groupId) - 1;
+            assert.ok(intervening >= Math.min(5, count - 1),
+              `S${subject}, seed ${seed}, ${count} groups, ${groupId} at trial ${index + 1}`);
+          }
+          lastIndex.set(groupId, index);
+        }
+      }
+    }
+  }
+});
+
 test('many seeds preserve the block constraints and adjacency goals', () => {
   for (let seed = 0; seed < 100; seed += 1) {
     const { trials } = createExperiment2Order('S001', seed);

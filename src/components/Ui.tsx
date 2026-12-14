@@ -2,6 +2,7 @@ import React from 'react';
 import illustrationStep1 from '../assets/illustration_step1.png';
 import illustrationStep2 from '../assets/illustration_step2.png';
 import illustrationStep3 from '../assets/illustration_step3.png';
+import illustrationStep4 from '../assets/illustration_step4.png';
 import type { ExperimentMode, InstructionVisualType } from '../experiment/types';
 
 export function SpaceKeyBadge() {
@@ -17,6 +18,7 @@ export function InstructionIllustration({ type }: { type: InstructionVisualType 
     reading: illustrationStep1,
     meaning: illustrationStep2,
     rating: illustrationStep3,
+    pauseReview: illustrationStep4,
   };
   const illustrationSrc = illustrationSrcByType[type];
 
@@ -38,16 +40,6 @@ export function InstructionIllustration({ type }: { type: InstructionVisualType 
             本番前に練習します
           </div>
         </div>
-      </div>
-    );
-  }
-
-  if (type === 'pauseReview') {
-    return (
-      <div className="flex min-h-72 flex-col justify-center gap-4 rounded-[2rem] border border-sky-100 bg-sky-50 p-8 text-center">
-        <div className="text-4xl font-semibold text-sky-900">録音を再生</div>
-        <div className="mx-auto w-full max-w-sm rounded-full bg-white px-5 py-3 text-3xl text-sky-700 shadow-sm">▶ ━━━ ● ━━━</div>
-        <div className="text-2xl text-slate-700">ポーズの位置と理由を確認</div>
       </div>
     );
   }
