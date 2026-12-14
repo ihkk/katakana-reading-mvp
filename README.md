@@ -25,7 +25,7 @@ Each trial contains:
 - A displayed stimulus string without boundary cues.
 - A reading-aloud recording, stopped by pressing `Space`.
 - Prior exposure (`ある` / `ない` / `わからない`) and whole-string meaning knowledge (`分かる` / `推測できる` / `分からない`).
-- A meaning recording for the same string, started automatically and stopped by pressing `Space`; saying `分からない` is valid.
+- A meaning recording for the same string only when the participant selects `分かる` or `推測できる`; selecting `分からない` goes directly to ratings and leaves meaning-audio fields empty.
 - One-at-a-time 1-5 Likert questions:
   - Familiarity
   - Confidence in meaning understanding
@@ -56,6 +56,8 @@ The final background questionnaire records:
 The browser sends main-trial reading audio to a local API for pause detection. The API processes audio in memory and does not save it; recordings and participant answers remain in browser memory until exported. No cause is inferred automatically.
 
 ## Getting Started
+
+For a short local test with only H01 and H02 (six stimuli), open `http://127.0.0.1:5173/?testGroups=H01,H02` while the services are running. The setup screen labels this as a test run, and the selected group IDs are saved in the result metadata. Open the URL without `testGroups` for all 36 stimuli. Keep the complete list in `experiment2Stimuli.ts`; its load-time validation intentionally rejects a shortened formal list.
 
 Install dependencies:
 

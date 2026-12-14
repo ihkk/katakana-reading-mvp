@@ -140,13 +140,13 @@ export type TrialResult = {
   audioExt: string;
   audioFile: string;
   audioBlob: Blob;
-  meaningRecordStartMs: number;
-  meaningRecordStopMs: number;
-  meaningRtMs: number;
-  meaningAudioMime: string;
-  meaningAudioExt: string;
-  meaningAudioFile: string;
-  meaningAudioBlob: Blob;
+  meaningRecordStartMs: number | null;
+  meaningRecordStopMs: number | null;
+  meaningRtMs: number | null;
+  meaningAudioMime: string | null;
+  meaningAudioExt: string | null;
+  meaningAudioFile: string | null;
+  meaningAudioBlob: Blob | null;
   responses: SurveyResponse;
   pauseReview: PauseReview | null;
 };
@@ -165,6 +165,7 @@ export type ExperimentMeta = {
   randomSeed: number;
   counterbalanceIndex: number;
   blockOrders: string[][];
+  testGroupIds: string[];
   pauseThresholdMs: number;
   practiceSkipped: boolean;
   practiceStimulusOrder: string[];

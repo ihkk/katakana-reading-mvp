@@ -15,7 +15,7 @@ import {
   createPositionsCsvBlob, createResultsCsvBlob, createResultsJsonBlob,
 } from './experiment/results';
 import { analyzeReadingAudio } from './experiment/pauseAnalysis';
-import { createExperiment2Order } from './experiment/experiment2Stimuli';
+import { createExperiment2Order, EXPERIMENT2_STIMULI } from './experiment/experiment2Stimuli';
 import {
   getBrowserLabel, getPracticeType, getStimulusScript,
   PRACTICE_STIMULI,
@@ -31,7 +31,7 @@ import type {
  * Katakana Reading Experiment MVP (Light Theme + Instructions + Practice)
  * Flow:
  * setup -> experiment info -> instructions -> practice confirmation -> practice -> main confirmation -> main -> pause review -> background survey -> done
- * Loop: standby -> countdown -> recording(read aloud) -> meaningRecording(oral meaning) -> survey(likert)
+ * Loop: standby -> countdown -> recording -> lexicalKnowledge -> optional meaningRecording -> survey
  */
 
 type InstructionPage = {
@@ -62,12 +62,12 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
     title: '見聞きした経験と意味について答えます',
     body: (
       <>
-        まず、この文字列を以前に見聞きしたことがあるか、意味が分かるかを選びます。意味が分かる、または推測できる場合は声で説明してください。分からない場合は「分からない」と答えてください。答え終わったら
+        まず、この文字列を以前に見聞きしたことがあるか、意味が分かるかを選びます。意味が分かる、または推測できる場合は声で説明してください。分からない場合は、そのままアンケートへ進みます。声での説明が終わったら
         <SpaceKeyBadge />
         を押してください。
       </>
     ),
-    warning: '意味について答える声は録音されます。',
+    warning: '意味を声で説明する場合、その声は録音されます。',
     visual: 'meaning',
   },
   {
@@ -78,8 +78,8 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
   },
   {
     badge: 'Step 4',
-    title: '本番の最後にポーズを確認します',
-    body: '本番の文字列をすべて読み終えたあと、録音を再生してポーズ候補の位置を確認し、理由を選びます。候補が正しくない場合もそのように回答できます。',
+    title: '最後に読み方を一緒に確認します',
+    body: '本番の読み上げがすべて終わったあと、録音を一緒に聞きながら、それぞれの読み方を振り返ります。途中で少し止まったところがあれば、そのときのことを覚えている範囲で教えてください。',
     visual: 'pauseReview',
   },
   {
@@ -89,6 +89,11 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
     visual: 'practice',
   },
 ];
+
+const TEST_GROUP_IDS = new URLSearchParams(window.location.search).get('testGroups')
+  ?.split(',').map((groupId) => groupId.trim()).filter(Boolean) ?? [];
+const INVALID_TEST_GROUP_IDS = TEST_GROUP_IDS.filter((groupId) =>
+  !EXPERIMENT2_STIMULI.some((stimulus) => stimulus.groupId === groupId));
 
 function App() {
   const [orderedMainStimuli, setOrderedMainStimuli] = useState<ScheduledStimulus[]>([]);
@@ -192,6 +197,10 @@ function App() {
   }
 
   function startExperiment() {
+    if (INVALID_TEST_GROUP_IDS.length > 0) {
+      alert(`不明なテストグループ: ${INVALID_TEST_GROUP_IDS.join(', ')}`);
+      return;
+    }
     if (!subjectId.trim()) {
       alert('Subject ID を入力してください。');
       return;
@@ -208,7 +217,9 @@ function App() {
     const chosen = pickBestAudioMimeType();
     const now = new Date().toISOString();
     const randomSeed = crypto.getRandomValues(new Uint32Array(1))[0];
-    const { trials, counterbalanceIndex } = createExperiment2Order(subjectId.trim(), randomSeed);
+    const { trials, counterbalanceIndex } = createExperiment2Order(
+      subjectId.trim(), randomSeed, TEST_GROUP_IDS.length ? TEST_GROUP_IDS : undefined,
+    );
     setOrderedMainStimuli(trials);
     setMeta({
       subjectId: subjectId.trim(),
@@ -223,6 +234,7 @@ function App() {
       randomSeed,
       counterbalanceIndex,
       blockOrders: [1, 2, 3].map((block) => trials.filter((item) => item.blockIndex === block).map((item) => item.id)),
+      testGroupIds: TEST_GROUP_IDS,
       pauseThresholdMs: minPauseMs,
       practiceSkipped: skipPractice,
       practiceStimulusOrder: skipPractice ? [] : orderedPracticeStimuli.map((s) => s.id),
@@ -401,7 +413,7 @@ function App() {
 
   function submitLexicalKnowledge(priorExposure: PriorExposure, meaningKnowledge: MeaningKnowledge) {
     setTempReading((previous) => previous ? { ...previous, priorExposure, meaningKnowledge } : previous);
-    setPhase('meaningRecording');
+    setPhase(meaningKnowledge === 'unknown' ? 'survey' : 'meaningRecording');
   }
 
   useEffect(() => {
@@ -465,7 +477,8 @@ function App() {
       return;
     }
 
-    if (!tempMeaning?.audioBlob || tempMeaning.startMs == null || tempMeaning.stopMs == null) {
+    if (tempReading.meaningKnowledge !== 'unknown'
+      && (!tempMeaning?.audioBlob || tempMeaning.startMs == null || tempMeaning.stopMs == null)) {
       alert('音声回答の録音が完了していません。');
       return;
     }
@@ -491,13 +504,14 @@ function App() {
       audioExt: tempReading.audioExt || 'webm',
       audioFile: tempReading.audioFile || 'recording.webm',
       audioBlob: tempReading.audioBlob,
-      meaningRecordStartMs: tempMeaning.startMs,
-      meaningRecordStopMs: tempMeaning.stopMs,
-      meaningRtMs: tempMeaning.stopMs - tempMeaning.startMs,
-      meaningAudioMime: tempMeaning.audioMime || 'audio/webm',
-      meaningAudioExt: tempMeaning.audioExt || 'webm',
-      meaningAudioFile: tempMeaning.audioFile || 'meaning.webm',
-      meaningAudioBlob: tempMeaning.audioBlob,
+      meaningRecordStartMs: tempMeaning?.startMs ?? null,
+      meaningRecordStopMs: tempMeaning?.stopMs ?? null,
+      meaningRtMs: tempMeaning?.startMs != null && tempMeaning.stopMs != null
+        ? tempMeaning.stopMs - tempMeaning.startMs : null,
+      meaningAudioMime: tempMeaning?.audioMime ?? null,
+      meaningAudioExt: tempMeaning?.audioExt ?? null,
+      meaningAudioFile: tempMeaning?.audioFile ?? null,
+      meaningAudioBlob: tempMeaning?.audioBlob ?? null,
       responses: response,
       pauseReview: null,
     };
@@ -601,7 +615,7 @@ function App() {
     const allResults = [...practiceResults, ...mainResults];
     allResults.forEach((r) => {
       downloadBlob(r.audioBlob, r.audioFile);
-      downloadBlob(r.meaningAudioBlob, r.meaningAudioFile);
+      if (r.meaningAudioBlob && r.meaningAudioFile) downloadBlob(r.meaningAudioBlob, r.meaningAudioFile);
     });
   }
 
@@ -641,10 +655,10 @@ function App() {
           filename: `audio/${r.audioFile}`,
           blob: r.audioBlob,
         },
-        {
+        ...(r.meaningAudioBlob && r.meaningAudioFile ? [{
           filename: `audio/${r.meaningAudioFile}`,
           blob: r.meaningAudioBlob,
-        },
+        }] : []),
       ]),
     ];
 
@@ -679,12 +693,16 @@ function App() {
             <CardShell className="max-w-7xl">
               <div className="space-y-8">
                 <div className="space-y-3">
-                  <Badge>実験2・読み上げ課題
-                  </Badge>
+                  <Badge>{TEST_GROUP_IDS.length ? '実験2・テスト実行' : '実験2・読み上げ課題'}</Badge>
                   <h1 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">実験の準備</h1>
                   <p className="max-w-7xl text-2xl leading-9 text-slate-600">
                     被験者情報を入力します。マイク権限は自動で確認されます。
                   </p>
+                  {TEST_GROUP_IDS.length > 0 && (
+                    <p className="rounded-xl bg-amber-50 px-4 py-3 text-xl text-amber-900">
+                      テスト対象: {TEST_GROUP_IDS.join('・')}（{TEST_GROUP_IDS.length * 3} 件）。正式実験は通常の URL から開始してください。
+                    </p>
+                  )}
                 </div>
 
                 <div className="grid gap-4 sm:grid-cols-[1.2fr_0.8fr]">

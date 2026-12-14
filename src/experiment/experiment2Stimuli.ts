@@ -151,14 +151,20 @@ function shuffled<T>(items: T[], rng: () => number): T[] {
   return copy;
 }
 
-export function createExperiment2Order(subjectId: string, seed: number): {
+export function createExperiment2Order(subjectId: string, seed: number, testGroupIds?: string[]): {
   counterbalanceIndex: number;
   trials: ScheduledStimulus[];
 } {
+  const selectedGroups = testGroupIds ? new Set(testGroupIds) : null;
+  if (selectedGroups && (selectedGroups.size === 0 || [...selectedGroups].some((groupId) =>
+    !EXPERIMENT2_STIMULI.some((stimulus) => stimulus.groupId === groupId)))) {
+    throw new Error('Unknown Experiment 2 test group');
+  }
   const counterbalanceIndex = counterbalanceIndexForSubject(subjectId);
   const conditionOrder = CONDITION_ORDERS[counterbalanceIndex];
   const blocks: ScheduledStimulus[][] = [[], [], []];
   for (const stimulus of EXPERIMENT2_STIMULI) {
+    if (selectedGroups && !selectedGroups.has(stimulus.groupId)) continue;
     const groupNumber = Number(stimulus.groupId.slice(1)) - 1;
     const conditionOffset = conditionOrder.indexOf(stimulus.condition);
     const blockIndex = (conditionOffset + groupNumber % 3) % 3 + 1;

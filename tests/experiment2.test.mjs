@@ -100,6 +100,18 @@ test('blocks are balanced, unique and counterbalanced across six sequential IDs'
   assert.equal(orders.size, 6);
 });
 
+test('H01 and H02 test run keeps six unique trials without changing the full stimulus list', () => {
+  const { trials } = createExperiment2Order('TEST001', 12345, ['H01', 'H02']);
+  assert.equal(EXPERIMENT2_STIMULI.length, 36);
+  assert.equal(trials.length, 6);
+  assert.equal(new Set(trials.map((item) => item.id)).size, 6);
+  assert.deepEqual([...new Set(trials.map((item) => item.groupId))].sort(), ['H01', 'H02']);
+  for (const blockIndex of [1, 2, 3]) {
+    assert.equal(trials.filter((item) => item.blockIndex === blockIndex).length, 2);
+  }
+  assert.throws(() => createExperiment2Order('TEST001', 12345, ['H99']));
+});
+
 test('nonword target position is never marked as a structural boundary', () => {
   const nonword = EXPERIMENT2_STIMULI.find((item) => item.id === 'H04_C');
   assert.ok(nonword);
@@ -132,8 +144,8 @@ test('trial, pause and position exports keep nonword target distinct from struct
     mode: 'main', practiceType: 'none', trialIndex: 1, stimulusId: stimulus.id,
     stimulusText: stimulus.text, stimulusScript: stimulus.script, length: stimulus.characterCount,
     stimulusMetadata: stimulus, blockIndex: 2, priorExposure: 'no', meaningKnowledge: 'unknown',
-    rtKeyMs: 1200, meaningRtMs: 800, audioFile: 'trial_001_reading.webm',
-    meaningAudioFile: 'trial_001_meaning.webm',
+    rtKeyMs: 1200, meaningRtMs: null, audioFile: 'trial_001_reading.webm',
+    meaningAudioFile: null,
     responses: {
       familiarity: 1, confidence: 1, listeningFreq: 1, speakingFreq: 1,
       paperReadingFreq: 1, handwritingFreq: 1, screenReadingFreq: 1, digitalInputFreq: 1,
@@ -147,6 +159,7 @@ test('trial, pause and position exports keep nonword target distinct from struct
   const json = JSON.parse(await createResultsJsonBlob(meta, null, [], [trial]).text());
   assert.equal(json.mainTrials[0].stimulusMetadata.boundaryType, 'matched_only');
   assert.deepEqual(json.mainTrials[0].stimulusMetadata.structuralBoundaryPositions, []);
+  assert.equal(json.mainTrials[0].meaningAudioFile, null);
   const trialCsv = await createResultsCsvBlob(meta, [], [trial]).text();
   assert.match(trialCsv, /"H04_C"/);
   assert.match(trialCsv, /"unknown"/);
