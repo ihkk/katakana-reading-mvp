@@ -24,7 +24,7 @@ Each trial contains:
 - A 3-second countdown.
 - A displayed stimulus string without boundary cues.
 - A reading-aloud recording, stopped by pressing `Space`.
-- Prior exposure (`ある` / `ない` / `わからない`) and whole-string meaning knowledge (`分かる` / `推測できる` / `分からない`).
+- Prior exposure (`ある` / `ない` / `分からない`) and whole-string meaning knowledge (`分かる` / `推測できる` / `分からない`).
 - A meaning recording for the same string only when the participant selects `分かる` or `推測できる`; selecting `分からない` goes directly to ratings and leaves meaning-audio fields empty.
 - One-at-a-time 1-5 Likert questions:
   - Familiarity

@@ -127,7 +127,7 @@ export function LexicalKnowledgeForm({
         <fieldset className="space-y-3">
           <legend className="text-2xl font-medium">この文字列を以前に見聞きしたことがありますか。</legend>
           <div className="flex flex-wrap gap-4">
-            {([['yes', 'ある'], ['no', 'ない'], ['unsure', 'わからない']] as const).map(([value, label]) => (
+            {([['yes', 'ある'], ['no', 'ない'], ['unsure', '分からない']] as const).map(([value, label]) => (
               <label key={value} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xl">
                 <input type="radio" name="priorExposure" checked={priorExposure === value} onChange={() => setPriorExposure(value)} />{label}
               </label>
