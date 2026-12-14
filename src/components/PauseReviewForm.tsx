@@ -1,22 +1,41 @@
 import { useEffect, useRef, useState } from 'react';
 import type {
-  PauseAnnotation, PauseDetectionState, PauseReason, PauseReview, TrialResult,
+  PauseAnnotation, PauseCandidate, PauseDetectionState, PauseReason, PauseReview, TrialResult,
 } from '../experiment/types';
+import { AudioAnalysisCharts } from './AudioAnalysisCharts';
 import { CardShell, PrimaryButton, SecondaryButton } from './Ui';
+import { buildPositionResults } from '../experiment/positionResults';
 
 type Answer = {
   decision: '' | 'confirmed' | 'rejected';
   reason: '' | PauseReason;
   note: string;
+  moraPosition: '' | number;
+  readingError: '' | 'yes' | 'no';
+  selfRepair: '' | 'yes' | 'no';
 };
 
+const EMPTY_ANSWER: Answer = {
+  decision: '', reason: '', note: '', moraPosition: '', readingError: '', selfRepair: '',
+};
+
+type ManualCandidate = { id: string; candidate: PauseCandidate };
+
+function reviewEntries(trial: TrialResult, state: PauseDetectionState | undefined, manual: Record<string, ManualCandidate[]>) {
+  const automatic = state?.status === 'ready' ? state.analysis.candidates.map((candidate, index) => ({
+    candidate, key: `${trial.stimulusId}:${index}`, manualId: null as string | null,
+  })) : [];
+  return [...automatic, ...(manual[trial.stimulusId] ?? []).map(({ id, candidate }) => ({
+    candidate, key: `${trial.stimulusId}:manual:${id}`, manualId: id,
+  }))];
+}
+
 const REASONS: { value: PauseReason; label: string }[] = [
-  { value: 'reading', label: '読み方を考えた' },
-  { value: 'self_correction', label: '言い直し・自己修正' },
-  { value: 'breath', label: '息継ぎ' },
-  { value: 'environment', label: '周囲の音・録音の問題' },
+  { value: 'hesitation', label: '読み方・発音を考えていた' },
+  { value: 'breath', label: '息継ぎをした' },
+  { value: 'intentional', label: '意図的にポーズを入れた' },
   { value: 'other', label: 'その他' },
-  { value: 'unknown', label: '理由がわからない' },
+  { value: 'unknown', label: '覚えていない' },
 ];
 
 function answerIsComplete(answer: Answer | undefined): boolean {
@@ -39,30 +58,32 @@ export function PauseReviewForm({
   const [activeIndex, setActiveIndex] = useState(0);
   const [answers, setAnswers] = useState<Record<string, Answer>>({});
   const [failedAcknowledged, setFailedAcknowledged] = useState<Record<string, boolean>>({});
+  const [recordingAssessments, setRecordingAssessments] = useState<Record<string, '' | 'complete' | 'reading_error' | 'uncertain'>>({});
+  const [manualCandidates, setManualCandidates] = useState<Record<string, ManualCandidate[]>>({});
+  const [manualStart, setManualStart] = useState('');
+  const [manualEnd, setManualEnd] = useState('');
+  const [manualError, setManualError] = useState('');
+  const [audioSource, setAudioSource] = useState<{ stimulusId: string; url: string } | null>(null);
   const audioRef = useRef<HTMLAudioElement>(null);
   const clipEndRef = useRef<number | null>(null);
   const trial = trials[activeIndex];
   const detection = trial ? detections[trial.stimulusId] : undefined;
 
   useEffect(() => {
-    const player = audioRef.current;
-    if (!trial || !player) return;
+    if (!trial) return;
     const url = URL.createObjectURL(trial.audioBlob);
-    player.src = url;
-    player.load();
+    // Blob URLs belong to the selected recording; React updates the one stable audio element.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setAudioSource({ stimulusId: trial.stimulusId, url });
     clipEndRef.current = null;
     return () => {
-      player.pause();
-      player.removeAttribute('src');
-      player.load();
       URL.revokeObjectURL(url);
     };
   }, [trial]);
 
-  function updateAnswer(index: number, change: Partial<Answer>) {
-    const key = `${trial.stimulusId}:${index}`;
+  function updateAnswer(key: string, change: Partial<Answer>) {
     setAnswers((previous) => {
-      const current: Answer = previous[key] ?? { decision: '', reason: '', note: '' };
+      const current: Answer = previous[key] ?? EMPTY_ANSWER;
       return { ...previous, [key]: { ...current, ...change } };
     });
   }
@@ -75,9 +96,47 @@ export function PauseReviewForm({
     await player.play();
   }
 
+  function seekTo(seconds: number) {
+    const player = audioRef.current;
+    if (!player) return;
+    clipEndRef.current = null;
+    player.currentTime = seconds;
+    void player.play();
+  }
+
   function retry(stimulusId: string) {
     setFailedAcknowledged((previous) => ({ ...previous, [stimulusId]: false }));
+    setAnswers((previous) => Object.fromEntries(
+      Object.entries(previous).filter(([key]) => !key.startsWith(`${stimulusId}:`)),
+    ));
     onRetry(stimulusId);
+  }
+
+  function addManualCandidate() {
+    if (!trial || detection?.status !== 'ready') return;
+    const startS = Number(manualStart);
+    const endS = Number(manualEnd);
+    const duration = audioRef.current?.duration;
+    if (!manualStart.trim() || !manualEnd.trim() || !Number.isFinite(startS) || !Number.isFinite(endS)
+      || startS < 0 || endS <= startS || (duration != null && Number.isFinite(duration) && endS > duration + 0.05)) {
+      setManualError('録音内の開始秒と終了秒を正しく入力してください。');
+      return;
+    }
+    const id = crypto.randomUUID();
+    const candidate: PauseCandidate = { startS, endS, durationMs: (endS - startS) * 1000, source: 'manual' };
+    setManualCandidates((previous) => ({
+      ...previous, [trial.stimulusId]: [...(previous[trial.stimulusId] ?? []), { id, candidate }],
+    }));
+    setAnswers((previous) => ({ ...previous, [`${trial.stimulusId}:manual:${id}`]: { ...EMPTY_ANSWER, decision: 'confirmed' } }));
+    setManualStart('');
+    setManualEnd('');
+    setManualError('');
+  }
+
+  function removeManualCandidate(stimulusId: string, id: string) {
+    setManualCandidates((previous) => ({
+      ...previous, [stimulusId]: (previous[stimulusId] ?? []).filter((item) => item.id !== id),
+    }));
   }
 
   function submit() {
@@ -87,21 +146,27 @@ export function PauseReviewForm({
     for (const item of trials) {
       const state = detections[item.stimulusId];
       if (state?.status === 'ready') {
-        const annotations: PauseAnnotation[] = state.analysis.candidates.map((candidate, index) => {
-          const answer = answers[`${item.stimulusId}:${index}`];
+        const annotations: PauseAnnotation[] = reviewEntries(item, state, manualCandidates).map(({ candidate, key }) => {
+          const answer = answers[key];
           return {
             ...candidate,
             decision: answer.decision as 'confirmed' | 'rejected',
             reason: answer.decision === 'confirmed' ? answer.reason as PauseReason : null,
             note: answer.note.trim(),
+            pauseMoraPosition: answer.decision === 'confirmed' && answer.moraPosition !== '' ? answer.moraPosition : null,
+            readingError: answer.readingError === '' ? null : answer.readingError === 'yes',
+            selfRepair: answer.selfRepair === '' ? null : answer.selfRepair === 'yes',
           };
         });
+        const recordingAssessment = recordingAssessments[item.stimulusId] || 'uncertain';
         reviews[item.stimulusId] = {
           status: 'reviewed',
           analysis: state.analysis,
           annotations,
           error: null,
           confirmedAtIso,
+          recordingAssessment,
+          positions: buildPositionResults(item.stimulusMetadata, recordingAssessment, annotations),
         };
       } else {
         reviews[item.stimulusId] = {
@@ -110,6 +175,8 @@ export function PauseReviewForm({
           annotations: [],
           error: state?.status === 'error' ? state.message : '分析結果がありません。',
           confirmedAtIso,
+          recordingAssessment: 'analysis_failed',
+          positions: buildPositionResults(item.stimulusMetadata, 'analysis_failed', []),
         };
       }
     }
@@ -121,14 +188,21 @@ export function PauseReviewForm({
     if (!state || state.status === 'idle' || state.status === 'loading') return false;
     if (state.status === 'error') return Boolean(failedAcknowledged[item.stimulusId]);
     if (state.status !== 'ready') return false;
-    return state.analysis.candidates.every((_, index) =>
-      answerIsComplete(answers[`${item.stimulusId}:${index}`]));
+    const assessment = recordingAssessments[item.stimulusId];
+    return Boolean(assessment) && reviewEntries(item, state, manualCandidates).every(({ key }) => {
+      const answer = answers[key];
+      return answerIsComplete(answer) && (assessment !== 'complete'
+        || answer?.decision !== 'confirmed' || (answer.moraPosition !== '' && answer.readingError !== 'yes'));
+    });
   });
   const completedCount = trials.filter((item) => {
     const state = detections[item.stimulusId];
     return (state?.status === 'error' && failedAcknowledged[item.stimulusId]) || (state?.status === 'ready'
-      && state.analysis.candidates.every((_, index) =>
-        answerIsComplete(answers[`${item.stimulusId}:${index}`])));
+      && Boolean(recordingAssessments[item.stimulusId]) && reviewEntries(item, state, manualCandidates).every(({ key }) => {
+        const answer = answers[key];
+        return answerIsComplete(answer) && (recordingAssessments[item.stimulusId] !== 'complete'
+          || answer?.decision !== 'confirmed' || (answer.moraPosition !== '' && answer.readingError !== 'yes'));
+      }));
   }).length;
 
   return (
@@ -137,25 +211,35 @@ export function PauseReviewForm({
         <div className="space-y-3">
           <h1 className="text-5xl font-semibold text-slate-900">読み上げ中のポーズ確認</h1>
           <p className="text-2xl leading-9 text-slate-600">
-            本番の各単語を再生し、検出されたポーズ候補を確認してください。候補は自動検出であり、理由はご本人の回答として記録します。
+            本番の各文字列を再生し、検出されたポーズ候補を確認してください。候補は自動検出であり、理由はご本人の回答として記録します。
           </p>
-          <p className="text-xl text-slate-500">確認済み・分析不可 {completedCount} / {trials.length} 単語</p>
+          <p className="text-xl text-slate-500">確認済み・分析不可 {completedCount} / {trials.length} 件</p>
         </div>
 
         <div className="grid gap-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <nav aria-label="確認する単語" className="grid max-h-[34rem] gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-1">
+          <nav aria-label="確認する文字列" className="grid max-h-[34rem] gap-2 overflow-y-auto sm:grid-cols-2 lg:grid-cols-1">
             {trials.map((item, index) => {
               const state = detections[item.stimulusId];
-              const complete = state?.status === 'ready' && state.analysis.candidates.every((_, candidateIndex) =>
-                answerIsComplete(answers[`${item.stimulusId}:${candidateIndex}`]));
+              const complete = state?.status === 'ready' && Boolean(recordingAssessments[item.stimulusId])
+                && reviewEntries(item, state, manualCandidates).every(({ key }) => {
+                  const answer = answers[key];
+                  return answerIsComplete(answer) && (recordingAssessments[item.stimulusId] !== 'complete'
+                    || answer?.decision !== 'confirmed' || (answer.moraPosition !== '' && answer.readingError !== 'yes'));
+                });
               const label = state?.status === 'error' ? `分析失敗${failedAcknowledged[item.stimulusId] ? '・確認済み' : ''}`
-                : state?.status === 'ready' ? `${state.analysis.candidates.length} 件${complete ? '・確認済み' : ''}`
+                : state?.status === 'ready' ? `${reviewEntries(item, state, manualCandidates).length} 件${complete ? '・確認済み' : ''}`
                   : '分析中';
               return (
                 <button
                   key={item.stimulusId}
                   type="button"
-                  onClick={() => setActiveIndex(index)}
+                  onClick={() => {
+                    audioRef.current?.pause();
+                    setActiveIndex(index);
+                    setManualStart('');
+                    setManualEnd('');
+                    setManualError('');
+                  }}
                   aria-current={index === activeIndex ? 'step' : undefined}
                   className={`rounded-2xl border px-4 py-3 text-left text-xl ${index === activeIndex
                     ? 'border-sky-500 bg-sky-50 text-sky-900'
@@ -170,10 +254,15 @@ export function PauseReviewForm({
 
           {trial && (
             <div className="space-y-6 rounded-3xl border border-slate-200 bg-white p-5 sm:p-7">
-              <h2 className="text-3xl font-semibold">{activeIndex + 1}. {trial.stimulusText}</h2>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h2 className="text-3xl font-semibold">{activeIndex + 1}. {trial.stimulusText}</h2>
+                {detection?.status === 'ready' && (
+                  <SecondaryButton onClick={() => retry(trial.stimulusId)}>この録音を再分析</SecondaryButton>
+                )}
+              </div>
               <audio
-                key={trial.stimulusId}
                 ref={audioRef}
+                src={audioSource?.stimulusId === trial.stimulusId ? audioSource.url : undefined}
                 controls
                 preload="metadata"
                 className="w-full"
@@ -189,6 +278,14 @@ export function PauseReviewForm({
                     clipEndRef.current = null;
                   }
                 }}
+              />
+
+              <AudioAnalysisCharts
+                key={trial.stimulusId}
+                audioBlob={trial.audioBlob}
+                pauses={detection?.status === 'ready' ? reviewEntries(trial, detection, manualCandidates).map(({ candidate }) => candidate) : []}
+                playerRef={audioRef}
+                onSeek={seekTo}
               />
 
               {detection?.status === 'ready' && detection.analysis.candidates.length === 0 && (
@@ -215,39 +312,94 @@ export function PauseReviewForm({
                 </div>
               )}
 
-              {detection?.status === 'ready' && detection.analysis.candidates.map((candidate, index) => {
-                const answer = answers[`${trial.stimulusId}:${index}`] ?? { decision: '', reason: '', note: '' };
+              {detection?.status === 'ready' && reviewEntries(trial, detection, manualCandidates).map(({ candidate, key, manualId }, index) => {
+                const answer = answers[key] ?? EMPTY_ANSWER;
                 return (
-                  <section key={`${candidate.startS}-${candidate.endS}`} className="space-y-4 rounded-2xl border border-slate-200 p-5">
+                  <section key={key} className="space-y-4 rounded-2xl border border-slate-200 p-5">
                     <div className="flex flex-wrap items-center justify-between gap-3">
-                      <h3 className="text-2xl font-semibold">候補 {index + 1}: {candidate.startS.toFixed(3)}–{candidate.endS.toFixed(3)} 秒</h3>
+                      <h3 className="text-2xl font-semibold">
+                        候補 {index + 1}: {candidate.startS.toFixed(3)}–{candidate.endS.toFixed(3)} 秒
+                        <span className="ml-3 text-base font-normal text-slate-500">
+                          {candidate.source === 'energy' ? '音量変化' : candidate.source === 'manual' ? '手動追加' : 'Silero VAD'}
+                        </span>
+                      </h3>
                       <button type="button" className="rounded-xl border border-sky-300 px-4 py-2 text-xl font-medium text-sky-800 hover:bg-sky-50" onClick={() => void playAround(candidate.startS, candidate.endS)}>
                         前後を再生（{Math.round(candidate.durationMs)} ms）
                       </button>
+                      {manualId && <button type="button" className="rounded-xl border border-rose-300 px-3 py-2 text-base text-rose-800" onClick={() => removeManualCandidate(trial.stimulusId, manualId)}>削除</button>}
                     </div>
                     <fieldset className="space-y-2 text-xl">
                       <legend className="font-medium">実際にポーズでしたか</legend>
-                      <label className="mr-6 inline-flex items-center gap-2"><input type="radio" name={`${trial.stimulusId}-${index}`} checked={answer.decision === 'confirmed'} onChange={() => updateAnswer(index, { decision: 'confirmed' })} />はい</label>
-                      <label className="inline-flex items-center gap-2"><input type="radio" name={`${trial.stimulusId}-${index}`} checked={answer.decision === 'rejected'} onChange={() => updateAnswer(index, { decision: 'rejected', reason: '', note: '' })} />いいえ</label>
+                      <label className="mr-6 inline-flex items-center gap-2"><input type="radio" name={key} checked={answer.decision === 'confirmed'} onChange={() => updateAnswer(key, { decision: 'confirmed' })} />はい</label>
+                      <label className="inline-flex items-center gap-2"><input type="radio" name={key} checked={answer.decision === 'rejected'} onChange={() => updateAnswer(key, { decision: 'rejected', reason: '', note: '' })} />いいえ</label>
                     </fieldset>
                     {answer.decision === 'confirmed' && (
                       <>
                         <label className="block space-y-2 text-xl">
-                          <span className="block font-medium">ポーズの理由</span>
-                          <select value={answer.reason} onChange={(event) => updateAnswer(index, { reason: event.target.value as PauseReason })} className="w-full rounded-xl border border-slate-300 p-3">
-                            <option value="">選択してください</option>
+                          <span className="block font-medium">そのときの状態（覚えている範囲で）</span>
+                          <select value={answer.reason} onChange={(event) => updateAnswer(key, { reason: event.target.value as PauseReason })} className="w-full rounded-xl border border-slate-300 p-3">
+                            <option value="">最も近いものを選択してください</option>
                             {REASONS.map((reason) => <option key={reason.value} value={reason.value}>{reason.label}</option>)}
                           </select>
                         </label>
                         <label className="block space-y-2 text-xl">
                           <span className="block font-medium">補足（任意。「その他」は入力してください）</span>
-                          <textarea value={answer.note} onChange={(event) => updateAnswer(index, { note: event.target.value })} rows={2} className="w-full rounded-xl border border-slate-300 p-3" />
+                          <textarea value={answer.note} onChange={(event) => updateAnswer(key, { note: event.target.value })} rows={2} className="w-full rounded-xl border border-slate-300 p-3" />
                         </label>
+                        <details className="rounded-xl border border-slate-200 p-3 text-lg">
+                          <summary className="cursor-pointer font-medium">実験者用：モーラ位置と読みの確認</summary>
+                          <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                            <label>ポーズ位置
+                              <select value={answer.moraPosition} onChange={(event) => updateAnswer(key, { moraPosition: event.target.value ? Number(event.target.value) : '' })} className="mt-1 w-full rounded-lg border p-2">
+                                <option value="">判定できない</option>
+                                {Array.from({ length: Math.max(0, (trial.stimulusMetadata?.moraCount ?? 1) - 1) }, (_, offset) => offset + 1).map((position) => (
+                                  <option key={position} value={position}>第{position}モーラの後</option>
+                                ))}
+                              </select>
+                            </label>
+                            <label>誤読
+                              <select value={answer.readingError} onChange={(event) => updateAnswer(key, { readingError: event.target.value as Answer['readingError'] })} className="mt-1 w-full rounded-lg border p-2">
+                                <option value="">未判定</option><option value="yes">あり</option><option value="no">なし</option>
+                              </select>
+                            </label>
+                            <label>言い直し
+                              <select value={answer.selfRepair} onChange={(event) => updateAnswer(key, { selfRepair: event.target.value as Answer['selfRepair'] })} className="mt-1 w-full rounded-lg border p-2">
+                                <option value="">未判定</option><option value="yes">あり</option><option value="no">なし</option>
+                              </select>
+                            </label>
+                          </div>
+                        </details>
                       </>
                     )}
                   </section>
                 );
               })}
+              {detection?.status === 'ready' && (
+                <details className="rounded-2xl border border-slate-200 p-5 text-lg">
+                  <summary className="cursor-pointer font-medium">実験者用：検出されなかったポーズを追加</summary>
+                  <p className="mt-3 text-slate-600">波形・スペクトログラムをクリックして時刻を確認し、開始と終了の秒数を入力してください。</p>
+                  <div className="mt-3 flex flex-wrap items-end gap-3">
+                    <label>開始（秒）<input type="number" min="0" step="0.001" value={manualStart} onChange={(event) => setManualStart(event.target.value)} className="mt-1 block w-36 rounded-lg border p-2" /></label>
+                    <label>終了（秒）<input type="number" min="0" step="0.001" value={manualEnd} onChange={(event) => setManualEnd(event.target.value)} className="mt-1 block w-36 rounded-lg border p-2" /></label>
+                    <SecondaryButton onClick={addManualCandidate}>追加する</SecondaryButton>
+                  </div>
+                  {manualError && <p role="alert" className="mt-2 text-rose-700">{manualError}</p>}
+                </details>
+              )}
+              {detection?.status === 'ready' && (
+                <fieldset className="space-y-2 rounded-2xl border border-sky-200 bg-sky-50 p-5 text-lg">
+                  <legend className="px-2 font-medium">録音全体の確認（実験者）</legend>
+                  <p>候補以外のポーズも含めて録音を確認してください。位置を確定できない場合や誤読がある場合は、完全な確認として扱わないでください。</p>
+                  <label className="block">判定結果
+                    <select value={recordingAssessments[trial.stimulusId] ?? ''} onChange={(event) => setRecordingAssessments((previous) => ({ ...previous, [trial.stimulusId]: event.target.value as typeof recordingAssessments[string] }))} className="mt-1 w-full rounded-lg border p-2">
+                      <option value="">選択してください</option>
+                      <option value="complete">候補を確認済み・ほかにポーズなし・位置を確定できる</option>
+                      <option value="reading_error">誤読のため位置を判定できない</option>
+                      <option value="uncertain">候補漏れ・位置不明などで判定できない</option>
+                    </select>
+                  </label>
+                </fieldset>
+              )}
             </div>
           )}
         </div>

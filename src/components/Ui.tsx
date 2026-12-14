@@ -67,36 +67,6 @@ export function InstructionIllustration({ type }: { type: InstructionVisualType 
   );
 }
 
-export function ConsentCheck({
-  title,
-  children,
-  checked,
-  onChange,
-}: {
-  title: string;
-  children: React.ReactNode;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className={`flex min-h-32 cursor-pointer items-center gap-4 rounded-3xl border px-5 py-4 shadow-sm transition ${checked
-      ? 'border-sky-300 bg-sky-50'
-      : 'border-slate-200 bg-white hover:border-slate-300'
-      }`}>
-      <input
-        type="checkbox"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-        className="h-7 w-7 shrink-0 rounded border-slate-300 text-sky-600 focus:ring-sky-500"
-      />
-      <span className="space-y-1.5">
-        <span className="block text-2xl font-semibold text-slate-900">{title}</span>
-        <span className="block text-2xl leading-8 text-slate-700">{children}</span>
-      </span>
-    </label>
-  );
-}
-
 export function TopBar({
   mode,
   progressPercent,

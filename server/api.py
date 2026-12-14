@@ -40,6 +40,13 @@ class PauseHandler(BaseHTTPRequestHandler):
             self.send_json(415, {"error": "WAV ファイルを送信してください。"})
             return
         try:
+            min_pause_ms = float(self.headers.get("X-Min-Pause-Ms", "250"))
+        except ValueError:
+            min_pause_ms = 0
+        if not 100 <= min_pause_ms <= 2000:
+            self.send_json(400, {"error": "ポーズの最小時間は 100〜2000 ms にしてください。"})
+            return
+        try:
             size = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             size = 0
@@ -60,7 +67,7 @@ class PauseHandler(BaseHTTPRequestHandler):
         try:
             from pause_detector import detect_pauses
 
-            result = detect_pauses(body)
+            result = detect_pauses(body, min_pause_ms)
         except Exception as error:
             self.log_error("Pause analysis failed: %s", error)
             self.send_json(500, {"error": "ポーズ検出に失敗しました。サーバーのログを確認してください。"})

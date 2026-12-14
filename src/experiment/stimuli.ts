@@ -1,26 +1,11 @@
 import type { ExperimentMode, PracticeType, StimulusItem, StimulusScript } from './types';
+export { EXPERIMENT2_STIMULI as MAIN_STIMULI } from './experiment2Stimuli';
 
 // practice stimuli
 export const PRACTICE_STIMULI: StimulusItem[] = [
   { id: 'p001', text: 'パソコン' },
   { id: 'p002', text: 'てれび' },
   { id: 'p003', text: 'ラジオ' },
-];
-
-// formal stimuli
-export const MAIN_STIMULI: StimulusItem[] = [
-  { id: 'w001', text: 'ラスト' },
-  { id: 'w002', text: 'こもの' },
-  { id: 'w003', text: 'フロア' },
-  { id: 'w004', text: 'たから' },
-  { id: 'w005', text: 'ガイドライン' },
-  { id: 'w006', text: 'おおよろこび' },
-  { id: 'w007', text: 'クリーニング' },
-  { id: 'w008', text: 'おさななじみ' },
-  { id: 'w009', text: 'スーパーマーケット' },
-  { id: 'w010', text: 'のうりんぎょぎょう' },
-  { id: 'w011', text: 'リハビリテーション' },
-  { id: 'w012', text: 'にゅうしゅつりょく' },
 ];
 
 export function shuffle<T>(arr: T[]): T[] {

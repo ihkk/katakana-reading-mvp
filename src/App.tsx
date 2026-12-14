@@ -1,8 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { BackgroundSurveyForm, SurveyForm } from './components/Forms';
+import { BackgroundSurveyForm, LexicalKnowledgeForm, SurveyForm } from './components/Forms';
 import { PauseReviewForm } from './components/PauseReviewForm';
 import {
-  Badge, BackgroundGlow, CardShell, ConsentCheck, InfoCard,
+  Badge, BackgroundGlow, CardShell, InfoCard,
   InstructionIllustration, PrimaryButton, SecondaryButton, SpaceKeyBadge,
   StatusRow, TopBar,
 } from './components/Ui';
@@ -12,37 +12,27 @@ import {
 } from './experiment/files';
 import {
   createBackgroundSurveyCsvBlob, createPausesCsvBlob,
-  createResultsCsvBlob, createResultsJsonBlob,
+  createPositionsCsvBlob, createResultsCsvBlob, createResultsJsonBlob,
 } from './experiment/results';
 import { analyzeReadingAudio } from './experiment/pauseAnalysis';
+import { createExperiment2Order } from './experiment/experiment2Stimuli';
 import {
   getBrowserLabel, getPracticeType, getStimulusScript,
-  MAIN_STIMULI, PRACTICE_STIMULI, shuffle,
+  PRACTICE_STIMULI,
 } from './experiment/stimuli';
 import type {
   BackgroundSurveyResponse, ExperimentMeta, ExperimentMode,
   InstructionReturnTarget, InstructionVisualType, PauseDetectionState,
-  PauseReview, Phase, SurveyResponse,
+  MeaningKnowledge, PauseReview, Phase, PriorExposure, ScheduledStimulus, SurveyResponse,
   TempMeaningRecording, TempReadingRecording, TrialResult, ZipFileInput,
 } from './experiment/types';
 
 /**
  * Katakana Reading Experiment MVP (Light Theme + Instructions + Practice)
  * Flow:
- * setup -> experiment info -> consent -> instructions -> practice confirmation -> practice -> main confirmation -> main -> pause review -> background survey -> done
+ * setup -> experiment info -> instructions -> practice confirmation -> practice -> main confirmation -> main -> pause review -> background survey -> done
  * Loop: standby -> countdown -> recording(read aloud) -> meaningRecording(oral meaning) -> survey(likert)
  */
-
-function getStimulusTextSizeClass(text: string) {
-  const length = text.length;
-
-  if (length <= 4) return 'text-6xl sm:text-8xl lg:text-9xl';
-  if (length <= 7) return 'text-5xl sm:text-7xl lg:text-8xl';
-  if (length <= 10) return 'text-5xl sm:text-6xl lg:text-7xl';
-  return 'text-4xl sm:text-5xl lg:text-6xl';
-}
-
-
 
 type InstructionPage = {
   badge: string;
@@ -56,28 +46,28 @@ type InstructionPage = {
 const INSTRUCTION_PAGES: InstructionPage[] = [
   {
     badge: 'Step 1',
-    title: '単語を声に出して読みます',
+    title: '文字列を声に出して読みます',
     body: (
       <>
-        画面に単語が表示されます。単語が表示されたら、無理のない範囲で、できるだけ早く正確に読み上げてください。読み終わったら、すぐに
+        画面に文字列が表示されます。文字列が表示されたら、無理のない範囲で、できるだけ早く正確に読み上げてください。読み終わったら、すぐに
         <SpaceKeyBadge />
         を押してください。
       </>
     ),
-    warning: '単語の読み上げの声は録音されます。',
+    warning: '読み上げの声は録音されます。',
     visual: 'reading',
   },
   {
     badge: 'Step 2',
-    title: '意味や例文を声で答えます',
+    title: '見聞きした経験と意味について答えます',
     body: (
       <>
-        同じ単語について、意味を説明するか、この単語を使った文を作ってください。答え終わったら
+        まず、この文字列を以前に見聞きしたことがあるか、意味が分かるかを選びます。意味が分かる、または推測できる場合は声で説明してください。分からない場合は「分からない」と答えてください。答え終わったら
         <SpaceKeyBadge />
         を押してください。
       </>
     ),
-    warning: '意味や例文を答える声は録音されます。',
+    warning: '意味について答える声は録音されます。',
     visual: 'meaning',
   },
   {
@@ -89,7 +79,7 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
   {
     badge: 'Step 4',
     title: '本番の最後にポーズを確認します',
-    body: '本番の単語をすべて読み終えたあと、録音を再生してポーズ候補の位置を確認し、理由を選びます。候補が正しくない場合もそのように回答できます。',
+    body: '本番の文字列をすべて読み終えたあと、録音を再生してポーズ候補の位置を確認し、理由を選びます。候補が正しくない場合もそのように回答できます。',
     visual: 'pauseReview',
   },
   {
@@ -101,15 +91,14 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
 ];
 
 function App() {
-  const orderedMainStimuli = useMemo(() => shuffle(MAIN_STIMULI), []);
+  const [orderedMainStimuli, setOrderedMainStimuli] = useState<ScheduledStimulus[]>([]);
   const orderedPracticeStimuli = useMemo(() => PRACTICE_STIMULI, []); // 练习通常不打乱
 
   const [phase, setPhase] = useState<Phase>('setup');
   const [mode, setMode] = useState<ExperimentMode>('practice');
   const [subjectId, setSubjectId] = useState('');
-  const [participationConsent, setParticipationConsent] = useState(false);
-  const [recordingConsent, setRecordingConsent] = useState(false);
-  const [withdrawalConsent, setWithdrawalConsent] = useState(false);
+  const [skipPractice, setSkipPractice] = useState(false);
+  const [minPauseMs, setMinPauseMs] = useState(250);
   const [instructionPageIndex, setInstructionPageIndex] = useState(0);
   const [instructionReturnTarget, setInstructionReturnTarget] = useState<InstructionReturnTarget>(null);
 
@@ -212,31 +201,31 @@ function App() {
       return;
     }
 
-    setParticipationConsent(false);
-    setRecordingConsent(false);
-    setWithdrawalConsent(false);
     setPhase('experimentInfo');
   }
 
-  function beginInstructionsAfterConsent() {
-    if (!participationConsent || !recordingConsent || !withdrawalConsent) {
-      alert('同意確認の項目をすべて確認してください。');
-      return;
-    }
-
+  function beginInstructions() {
     const chosen = pickBestAudioMimeType();
     const now = new Date().toISOString();
+    const randomSeed = crypto.getRandomValues(new Uint32Array(1))[0];
+    const { trials, counterbalanceIndex } = createExperiment2Order(subjectId.trim(), randomSeed);
+    setOrderedMainStimuli(trials);
     setMeta({
       subjectId: subjectId.trim(),
       startTimeIso: now,
       consent: {
-        participation: true,
-        audioRecording: true,
-        consentTimeIso: now,
+        method: 'paper',
+        recordedInApp: false,
       },
       audioMimeChosen: chosen.mimeType,
-      mainStimulusOrder: orderedMainStimuli.map((s) => s.id),
-      practiceStimulusOrder: orderedPracticeStimuli.map((s) => s.id),
+      mainStimulusOrder: trials.map((s) => s.id),
+      experimentVersion: 'experiment2',
+      randomSeed,
+      counterbalanceIndex,
+      blockOrders: [1, 2, 3].map((block) => trials.filter((item) => item.blockIndex === block).map((item) => item.id)),
+      pauseThresholdMs: minPauseMs,
+      practiceSkipped: skipPractice,
+      practiceStimulusOrder: skipPractice ? [] : orderedPracticeStimuli.map((s) => s.id),
       browser: getBrowserLabel(),
     });
 
@@ -275,7 +264,7 @@ function App() {
   }
 
   function completeInstructionPages() {
-    if (instructionReturnTarget === 'main') {
+    if (instructionReturnTarget === 'main' || skipPractice) {
       setInstructionReturnTarget(null);
       setPhase('intermission');
       return;
@@ -298,7 +287,7 @@ function App() {
     const requestId = (pauseRequestIdsRef.current[stimulusId] ?? 0) + 1;
     pauseRequestIdsRef.current[stimulusId] = requestId;
     setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'loading' } }));
-    void analyzeReadingAudio(blob).then((analysis) => {
+    void analyzeReadingAudio(blob, minPauseMs).then((analysis) => {
       if (pauseRequestIdsRef.current[stimulusId] !== requestId) return;
       setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'ready', analysis } }));
     }).catch((error: unknown) => {
@@ -306,7 +295,7 @@ function App() {
       const message = error instanceof Error ? error.message : '不明なエラー';
       setPauseDetections((previous) => ({ ...previous, [stimulusId]: { status: 'error', message } }));
     });
-  }, []);
+  }, [minPauseMs]);
 
   const createRecorder = useCallback(() => {
     const stream = mediaStreamRef.current;
@@ -350,7 +339,7 @@ function App() {
       setTempReading((prev) => prev ? { ...prev, recordStopMs: stopMs, audioBlob: blob } : prev);
       setTempMeaning(null);
       setIsMeaningRecording(false);
-      setPhase('meaningRecording');
+      setPhase('lexicalKnowledge');
     };
 
     recorder.start(250);
@@ -408,6 +397,11 @@ function App() {
     const recorder = mediaRecorderRef.current;
     if (!recorder || recorder.state !== 'recording') return;
     recorder.stop();
+  }
+
+  function submitLexicalKnowledge(priorExposure: PriorExposure, meaningKnowledge: MeaningKnowledge) {
+    setTempReading((previous) => previous ? { ...previous, priorExposure, meaningKnowledge } : previous);
+    setPhase('meaningRecording');
   }
 
   useEffect(() => {
@@ -477,6 +471,11 @@ function App() {
     }
 
     const result: TrialResult = {
+      // Practice words have no experiment-2 metadata or block assignment.
+      stimulusMetadata: 'groupId' in tempReading.stimulus ? tempReading.stimulus : null,
+      blockIndex: 'blockIndex' in tempReading.stimulus ? tempReading.stimulus.blockIndex : null,
+      priorExposure: tempReading.priorExposure ?? null,
+      meaningKnowledge: tempReading.meaningKnowledge ?? null,
       mode,
       practiceType: getPracticeType(mode, currentTrialIndex),
       trialIndex: tempReading.trialIndex,
@@ -592,6 +591,10 @@ function App() {
     if (pausesBlob) {
       downloadBlob(pausesBlob, `${meta.subjectId || 'subject'}_pauses.csv`);
     }
+    const positionsBlob = createPositionsCsvBlob(meta, mainResults);
+    if (positionsBlob) {
+      downloadBlob(positionsBlob, `${meta.subjectId || 'subject'}_positions.csv`);
+    }
   }
 
   function exportAllAudio() {
@@ -608,6 +611,7 @@ function App() {
     const csvBlob = createResultsCsvBlob(meta, practiceResults, mainResults);
     const backgroundCsvBlob = createBackgroundSurveyCsvBlob(meta, backgroundSurvey);
     const pausesCsvBlob = createPausesCsvBlob(meta, mainResults);
+    const positionsCsvBlob = createPositionsCsvBlob(meta, mainResults);
     if (!resultsBlob || !csvBlob) return;
 
     const allResults = [...practiceResults, ...mainResults];
@@ -628,6 +632,10 @@ function App() {
         filename: `${meta.subjectId || 'subject'}_pauses.csv`,
         blob: pausesCsvBlob,
       }] : []),
+      ...(positionsCsvBlob ? [{
+        filename: `${meta.subjectId || 'subject'}_positions.csv`,
+        blob: positionsCsvBlob,
+      }] : []),
       ...allResults.flatMap((r) => [
         {
           filename: `audio/${r.audioFile}`,
@@ -646,8 +654,11 @@ function App() {
     downloadBlob(zipBlob, `${subjectLabel}_${timestamp}_experiment_data.zip`);
   }
 
-  const instructionPage = INSTRUCTION_PAGES[instructionPageIndex];
-  const isLastInstructionPage = instructionPageIndex === INSTRUCTION_PAGES.length - 1;
+  const instructionPages = skipPractice
+    ? INSTRUCTION_PAGES.filter((page) => page.visual !== 'practice')
+    : INSTRUCTION_PAGES;
+  const instructionPage = instructionPages[instructionPageIndex];
+  const isLastInstructionPage = instructionPageIndex === instructionPages.length - 1;
 
   return (
     <div className="min-h-screen bg-slate-50 text-slate-900 transition-colors duration-300">
@@ -655,7 +666,7 @@ function App() {
       <div className="relative mx-auto flex min-h-screen max-w-7xl flex-col px-4 py-5 sm:px-6 lg:px-8">
 
         {/* TopBar 只有在非 setup 且非说明页面显示 */}
-        {phase !== 'setup' && phase !== 'experimentInfo' && phase !== 'consent' && phase !== 'instructions' && phase !== 'practiceConfirmation' && phase !== 'intermission' && (
+        {phase !== 'setup' && phase !== 'experimentInfo' && phase !== 'instructions' && phase !== 'practiceConfirmation' && phase !== 'intermission' && (
           <TopBar
             mode={mode}
             progressPercent={progressPercent}
@@ -668,7 +679,7 @@ function App() {
             <CardShell className="max-w-7xl">
               <div className="space-y-8">
                 <div className="space-y-3">
-                  <Badge>単語読み上げ予備実験
+                  <Badge>実験2・読み上げ課題
                   </Badge>
                   <h1 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">実験の準備</h1>
                   <p className="max-w-7xl text-2xl leading-9 text-slate-600">
@@ -685,6 +696,42 @@ function App() {
                       onChange={(e) => setSubjectId(e.target.value)}
                       placeholder="例: S001"
                     />
+
+                    <div className="mt-5 space-y-4 rounded-2xl border border-slate-200 bg-slate-50 p-5">
+                      <h2 className="text-2xl font-semibold text-slate-900">実験設定</h2>
+                      <label className="block space-y-2">
+                        <span className="flex items-center justify-between gap-3 text-xl font-medium text-slate-800">
+                          <span>ポーズ候補の最小時間</span>
+                          <output className="font-semibold text-sky-700">{minPauseMs} ms</output>
+                        </span>
+                        <input
+                          type="range"
+                          min="100"
+                          max="2000"
+                          step="50"
+                          value={minPauseMs}
+                          onChange={(event) => setMinPauseMs(Number(event.target.value))}
+                          className="w-full accent-sky-600"
+                        />
+                        <span className="block text-base text-slate-600">この長さ以上の内部の無音を候補として表示します。実験2の基準値は 250 ms です。</span>
+                      </label>
+                      <label className="flex cursor-pointer items-start gap-3 border-t border-slate-200 pt-4">
+                        <input
+                          type="checkbox"
+                          role="switch"
+                          checked={skipPractice}
+                          onChange={(event) => setSkipPractice(event.target.checked)}
+                          className="peer sr-only"
+                        />
+                        <span aria-hidden="true" className="mt-1 flex h-8 w-14 shrink-0 items-center rounded-full bg-slate-300 p-1 transition peer-checked:bg-sky-500 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-sky-600">
+                          <span className={`h-6 w-6 rounded-full bg-white shadow-sm transition ${skipPractice ? 'translate-x-6' : ''}`} />
+                        </span>
+                        <span>
+                          <span className="block text-2xl font-medium text-slate-800">練習をスキップする</span>
+                          <span className="block text-lg text-slate-600">選択すると、操作説明の後に本番の開始確認へ進みます。</span>
+                        </span>
+                      </label>
+                    </div>
 
                     {audioDevices.length > 0 && (
                       <div className="mt-5">
@@ -739,89 +786,13 @@ function App() {
                       東京大学 大学院新領域創成科学研究科 人間環境学専攻
                     </p>
                     <p className="mt-5 text-4xl font-semibold leading-[1.35] text-slate-900">
-                      革新的学びの創造学寄付講座{'　'}修士課程1年
+                      革新的学びの創造学寄付講座{'　'}修士課程2年
                     </p>
                   </div>
                 </div>
                 <div className="flex flex-col-reverse justify-center gap-3 pt-4 sm:flex-row">
                   <SecondaryButton onClick={() => setPhase('setup')}>戻る</SecondaryButton>
-                  <PrimaryButton onClick={() => setPhase('consent')}>同意確認へ進む</PrimaryButton>
-                </div>
-              </div>
-            </CardShell>
-          )}
-
-          {phase === 'consent' && (
-            <CardShell className="max-w-7xl">
-              <div className="space-y-8">
-                <div className="space-y-3">
-                  <h1 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">実験参加と録音の同意確認</h1>
-                  <p className="max-w-6xl text-2xl leading-9 text-slate-600">
-                    まずは、実験参加と録音の同意確認です。
-                  </p>
-                </div>
-
-                <div className="rounded-2xl border border-sky-200 bg-sky-50 px-6 py-5 text-2xl leading-9 text-sky-950">
-                  <p>
-                    現時点では、正式な倫理審査の同意書はまだ取得前のため、この実験は研究室内でのみ実施します。
-                  </p>
-                  <p className="mt-2">
-                    正式な同意書が準備できましたら、後日あらためて実験参加確認の署名をお願いする場合があります。
-                  </p>
-                </div>
-
-                <div className="grid gap-4 lg:grid-cols-[0.95fr_1.05fr]">
-                  <div className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm">
-                    <h2 className="text-3xl font-semibold text-slate-900">確認事項</h2>
-                    <div className="mt-5 space-y-4 text-2xl leading-9 text-slate-700">
-                      <p>
-                        この実験では、画面に表示される単語を声に出して読み、そのあと同じ単語について意味の説明または例文を声で答えていただきます。
-                      </p>
-                      <p>
-                        単語の読み上げと、意味や例文を答える声は録音されます。
-                      </p>
-                      <p>
-                        回答データと録音データは、研究目的で保存・分析します。
-                      </p>
-                    </div>
-                    <p className="mt-5 rounded-2xl border border-amber-200 bg-amber-50 px-5 py-4 text-2xl leading-9 text-amber-900">
-                      内容を確認し、同意できる場合のみ次へ進んでください。
-                    </p>
-                  </div>
-
-                  <div className="space-y-4">
-                    <ConsentCheck
-                      checked={recordingConsent}
-                      onChange={setRecordingConsent}
-                      title="録音への同意"
-                    >
-                      録音データを、読み上げ方や回答内容の確認・分析に使用することに同意します。個人の声は、SNS、ウェブサイトなどで公開されません。
-                    </ConsentCheck>
-                    <ConsentCheck
-                      checked={withdrawalConsent}
-                      onChange={setWithdrawalConsent}
-                      title="参加の任意性と同意撤回の確認"
-                    >
-                      この研究に協力するかどうかは自由意思に委ねられています。協力しない場合でも不利益は一切ありません。同意を撤回された場合、提供いただいた情報は破棄され、以後研究に用いられることはありません。
-                    </ConsentCheck>
-                    <ConsentCheck
-                      checked={participationConsent}
-                      onChange={setParticipationConsent}
-                      title="実験参加への同意"
-                    >
-                      実験の内容を確認し、参加することに同意します。
-                    </ConsentCheck>
-                  </div>
-                </div>
-
-                <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-between">
-                  <SecondaryButton onClick={() => setPhase('setup')}>戻る</SecondaryButton>
-                  <PrimaryButton
-                    onClick={beginInstructionsAfterConsent}
-                    disabled={!participationConsent || !recordingConsent || !withdrawalConsent}
-                  >
-                    同意して説明へ進む
-                  </PrimaryButton>
+                  <PrimaryButton onClick={beginInstructions}>操作説明へ進む</PrimaryButton>
                 </div>
               </div>
             </CardShell>
@@ -833,7 +804,7 @@ function App() {
                 <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
                   <Badge>実験説明</Badge>
                   <div className="text-2xl font-semibold text-slate-500">
-                    {instructionPageIndex + 1} / {INSTRUCTION_PAGES.length}
+                    {instructionPageIndex + 1} / {instructionPages.length}
                   </div>
                 </div>
 
@@ -868,7 +839,7 @@ function App() {
                 </div>
 
                 <div className="grid grid-cols-4 gap-3" aria-label="説明ページの進捗">
-                  {INSTRUCTION_PAGES.map((page, index) => (
+                  {instructionPages.map((page, index) => (
                     <div
                       key={page.badge}
                       className={`h-3 rounded-full transition ${index <= instructionPageIndex ? 'bg-sky-500' : 'bg-slate-200'}`}
@@ -889,7 +860,7 @@ function App() {
                     </PrimaryButton>
                   ) : (
                     <PrimaryButton
-                      onClick={() => setInstructionPageIndex((prev) => Math.min(prev + 1, INSTRUCTION_PAGES.length - 1))}
+                      onClick={() => setInstructionPageIndex((prev) => Math.min(prev + 1, instructionPages.length - 1))}
                     >
                       次へ
                     </PrimaryButton>
@@ -909,7 +880,7 @@ function App() {
                   </h2>
                   <p className="text-4xl font-medium leading-10 text-slate-700">
                     不明な点があれば、説明をもう一度確認できます。<br />
-                    単語が表示されたら、無理のない範囲で、<br />
+                    文字列が表示されたら、無理のない範囲で、<br />
                     できるだけ早く正確に読み上げてください。<br />
                     準備ができたら練習を始めてください。
                   </p>
@@ -944,7 +915,7 @@ function App() {
                   {countdown}
                 </div>
                 <div className="space-y-3">
-                  <h2 className="text-5xl font-semibold text-slate-900">まもなく単語が表示されます</h2>
+                  <h2 className="text-5xl font-semibold text-slate-900">まもなく文字列が表示されます</h2>
                 </div>
               </div>
             </CardShell>
@@ -955,7 +926,7 @@ function App() {
               <div className="space-y-12">
                 <div className="rounded-[2rem] border border-slate-200 bg-white px-6 py-14 shadow-xl shadow-slate-200/50 sm:px-10 sm:py-16">
                   {/* <div className="mx-auto mb-6 flex h-3 w-3 rounded-full bg-rose-500 shadow-[0_0_15px_rgba(244,63,94,0.6)]" /> */}
-                  <div className={`whitespace-nowrap font-semibold leading-none text-slate-900 ${getStimulusTextSizeClass(currentStimulus.text)}`}>
+                  <div className="whitespace-nowrap text-5xl font-semibold leading-none text-slate-900 sm:text-6xl lg:text-7xl">
                     {currentStimulus.text}
                   </div>
                 </div>
@@ -970,17 +941,22 @@ function App() {
             </CardShell>
           )}
 
+          {phase === 'lexicalKnowledge' && (
+            <LexicalKnowledgeForm stimulus={currentStimulus.text} onSubmit={submitLexicalKnowledge} />
+          )}
+
           {phase === 'meaningRecording' && (
             <CardShell className="max-w-7xl text-center">
               <div className="space-y-12">
                 <div className="rounded-[2rem] border border-sky-200 bg-sky-50 px-6 py-14 shadow-xl shadow-sky-100/70 sm:px-10 sm:py-16">
-                  <div className={`whitespace-nowrap font-semibold leading-none text-slate-900 ${getStimulusTextSizeClass(currentStimulus.text)}`}>
+                  <div className="whitespace-nowrap text-5xl font-semibold leading-none text-slate-900 sm:text-6xl lg:text-7xl">
                     {currentStimulus.text}
                   </div>
                 </div>
 
                 <div className="space-y-3">
-                  <p className="text-5xl font-semibold text-slate-900">意味や例文を答えてください</p>
+                  <p className="text-4xl font-semibold text-slate-900">意味が分かる、または推測できる場合は、その意味を教えてください</p>
+                  <p className="text-2xl text-slate-600">分からない場合は「分からない」と答えてください。</p>
                   <p className="text-4xl font-medium leading-10 text-slate-700">
                     答え終わったら<SpaceKeyBadge />を押してください。
                   </p>
@@ -1013,16 +989,22 @@ function App() {
                   🎉
                 </div>
                 <div className="space-y-3">
-                  <h2 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">操作に慣れましたか</h2>
+                  <h2 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-5xl">
+                    {skipPractice ? '本番を始めます' : '操作に慣れましたか'}
+                  </h2>
                   <p className="text-3xl font-medium leading-10 text-slate-700">
-                    本番に進む準備ができたら、開始してください。<br />
-                    まだ不安がある場合は、最後の練習をもう一度行えます。
+                    {skipPractice ? '準備ができたら、本番を開始してください。' : <>
+                      本番に進む準備ができたら、開始してください。<br />
+                      まだ不安がある場合は、最後の練習をもう一度行えます。
+                    </>}
                   </p>
                 </div>
                 <div className="flex flex-col-reverse justify-center gap-3 pt-4 sm:flex-row">
-                  <SecondaryButton onClick={repeatFinalPracticeTrial}>
-                    最後の練習をもう一度行う
-                  </SecondaryButton>
+                  {!skipPractice && (
+                    <SecondaryButton onClick={repeatFinalPracticeTrial}>
+                      最後の練習をもう一度行う
+                    </SecondaryButton>
+                  )}
                   <PrimaryButton onClick={beginMainExperiment}>本番を開始する</PrimaryButton>
                 </div>
               </div>

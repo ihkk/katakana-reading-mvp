@@ -4,6 +4,7 @@ type DetectorPause = {
   start_s: number;
   end_s: number;
   duration_ms: number;
+  source: 'silero' | 'energy';
 };
 
 function encodeMonoWav(buffer: AudioBuffer): Blob {
@@ -55,6 +56,7 @@ function isPause(value: unknown): value is DetectorPause {
   return typeof pause.start_s === 'number' && Number.isFinite(pause.start_s)
     && typeof pause.end_s === 'number' && Number.isFinite(pause.end_s)
     && typeof pause.duration_ms === 'number' && Number.isFinite(pause.duration_ms)
+    && (pause.source === 'silero' || pause.source === 'energy')
     && pause.start_s >= 0 && pause.end_s > pause.start_s && pause.duration_ms > 0;
 }
 
@@ -65,24 +67,27 @@ function parseAnalysis(value: unknown): PauseAnalysis {
     || typeof result.detector !== 'string'
     || typeof result.detector_version !== 'string'
     || typeof result.pause_threshold_ms !== 'number'
-    || typeof result.speech_detection_threshold !== 'number') {
+    || typeof result.speech_detection_threshold !== 'number'
+    || typeof result.energy_threshold_rms !== 'number') {
     throw new Error('分析結果の形式が正しくありません。');
   }
   const candidates: PauseCandidate[] = result.internal_pauses.map((pause: DetectorPause) => ({
     startS: pause.start_s,
     endS: pause.end_s,
     durationMs: pause.duration_ms,
+    source: pause.source,
   }));
   return {
     detector: result.detector,
     detectorVersion: result.detector_version,
     pauseThresholdMs: result.pause_threshold_ms,
     speechDetectionThreshold: result.speech_detection_threshold,
+    energyThresholdRms: result.energy_threshold_rms,
     candidates,
   };
 }
 
-export async function analyzeReadingAudio(audioBlob: Blob): Promise<PauseAnalysis> {
+export async function analyzeReadingAudio(audioBlob: Blob, minPauseMs: number): Promise<PauseAnalysis> {
   let wav: Blob;
   try {
     wav = await toWav(audioBlob);
@@ -96,7 +101,7 @@ export async function analyzeReadingAudio(audioBlob: Blob): Promise<PauseAnalysi
   try {
     response = await fetch('/api/analyze', {
       method: 'POST',
-      headers: { 'Content-Type': 'audio/wav' },
+      headers: { 'Content-Type': 'audio/wav', 'X-Min-Pause-Ms': String(minPauseMs) },
       body: wav,
       signal: controller.signal,
     });

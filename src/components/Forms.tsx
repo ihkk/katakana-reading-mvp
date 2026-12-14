@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import type { BackgroundSurveyResponse, SurveyResponse } from '../experiment/types';
+import type { BackgroundSurveyResponse, MeaningKnowledge, PriorExposure, SurveyResponse } from '../experiment/types';
 import { CardShell, PrimaryButton, SecondaryButton } from './Ui';
 
 function likertOptions() {
@@ -20,13 +20,13 @@ type SurveyQuestion = {
 const SURVEY_QUESTIONS: SurveyQuestion[] = [
   {
     key: 'familiarity',
-    prompt: (stimulus) => `「${stimulus}」という単語について、\nどのくらいなじみがありますか`,
+    prompt: (stimulus) => `「${stimulus}」について、\nどのくらいなじみがありますか`,
     lowLabel: 'まったくなじみがない',
     highLabel: 'とてもなじみがある',
   },
   {
     key: 'confidence',
-    prompt: (stimulus) => `「${stimulus}」という単語の意味の説明や例文作成に、\nどのくらい自信がありますか`,
+    prompt: (stimulus) => `「${stimulus}」の意味の説明や推測に、\nどのくらい自信がありますか`,
     lowLabel: 'まったく自信がない',
     highLabel: 'とても自信がある',
   },
@@ -35,7 +35,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、会話・授業・動画・ニュースなどで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>聞き</SurveyVerb>ますか
+        「{stimulus}」をどのくらい<SurveyVerb>聞き</SurveyVerb>ますか
       </>
     ),
     lowLabel: 'ほとんど聞かない',
@@ -46,7 +46,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、会話や発表などで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>発話</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyVerb>発話</SurveyVerb>しますか
       </>
     ),
     lowLabel: 'ほとんど発話しない',
@@ -57,7 +57,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、本・新聞・紙の資料などで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
       </>
     ),
     lowLabel: 'ほとんど見ない・読まない',
@@ -68,7 +68,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、手書きで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>書き</SurveyVerb>ますか
+        「{stimulus}」をどのくらい<SurveyVerb>書き</SurveyVerb>ますか
       </>
     ),
     lowLabel: 'ほとんど書かない',
@@ -79,7 +79,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、ウェブサイト・SNS・電子書籍などの画面で、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyVerb>見たり読んだり</SurveyVerb>しますか
       </>
     ),
     lowLabel: 'ほとんど見ない・読まない',
@@ -90,7 +90,7 @@ const SURVEY_QUESTIONS: SurveyQuestion[] = [
     prompt: (stimulus) => (
       <>
         普段、スマートフォンやPCで、<br />
-        「{stimulus}」という単語をどのくらい<SurveyVerb>入力</SurveyVerb>しますか
+        「{stimulus}」をどのくらい<SurveyVerb>入力</SurveyVerb>しますか
       </>
     ),
     lowLabel: 'ほとんど入力しない',
@@ -108,6 +108,50 @@ const OTHER_LANGUAGE_OPTIONS = [
   'ポルトガル語',
   'その他',
 ];
+
+export function LexicalKnowledgeForm({
+  stimulus,
+  onSubmit,
+}: {
+  stimulus: string;
+  onSubmit: (priorExposure: PriorExposure, meaningKnowledge: MeaningKnowledge) => void;
+}) {
+  const [priorExposure, setPriorExposure] = useState<PriorExposure | ''>('');
+  const [meaningKnowledge, setMeaningKnowledge] = useState<MeaningKnowledge | ''>('');
+
+  return (
+    <CardShell className="max-w-5xl">
+      <div className="space-y-8">
+        <h2 className="text-4xl font-semibold text-slate-900">文字列について</h2>
+        <p className="text-4xl font-medium text-slate-800">{stimulus}</p>
+        <fieldset className="space-y-3">
+          <legend className="text-2xl font-medium">この文字列を以前に見聞きしたことがありますか。</legend>
+          <div className="flex flex-wrap gap-4">
+            {([['yes', 'ある'], ['no', 'ない'], ['unsure', 'わからない']] as const).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xl">
+                <input type="radio" name="priorExposure" checked={priorExposure === value} onChange={() => setPriorExposure(value)} />{label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <fieldset className="space-y-3">
+          <legend className="text-2xl font-medium">この文字列全体の意味は分かりますか。</legend>
+          <div className="flex flex-wrap gap-4">
+            {([['known', '分かる'], ['inferred', '推測できる'], ['unknown', '分からない']] as const).map(([value, label]) => (
+              <label key={value} className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-3 text-xl">
+                <input type="radio" name="meaningKnowledge" checked={meaningKnowledge === value} onChange={() => setMeaningKnowledge(value)} />{label}
+              </label>
+            ))}
+          </div>
+        </fieldset>
+        <p className="text-lg text-slate-600">推測や「分からない」もそのまま回答してください。正誤は判定しません。</p>
+        <PrimaryButton onClick={() => onSubmit(priorExposure as PriorExposure, meaningKnowledge as MeaningKnowledge)} disabled={!priorExposure || !meaningKnowledge}>
+          音声で答える
+        </PrimaryButton>
+      </div>
+    </CardShell>
+  );
+}
 
 export function SurveyForm({
   stimulus,

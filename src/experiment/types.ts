@@ -1,12 +1,12 @@
 export type Phase =
   | 'setup'
   | 'experimentInfo'
-  | 'consent'
   | 'instructions'
   | 'practiceConfirmation'
   | 'standby'
   | 'countdown'
   | 'recording'
+  | 'lexicalKnowledge'
   | 'meaningRecording'
   | 'survey'
   | 'pauseReview'
@@ -23,6 +23,27 @@ export type StimulusItem = {
   id: string;
   text: string;
 };
+
+export type StimulusCondition = 'A' | 'B' | 'C';
+export type Experiment2Stimulus = StimulusItem & {
+  groupId: string;
+  condition: StimulusCondition;
+  stimulusType: 'existing_compound' | 'novel_compound' | 'nonword';
+  script: 'hiragana' | 'katakana';
+  characterCount: number;
+  moraCount: number;
+  moraSequence: string[];
+  targetPosition: number;
+  targetCharacterPosition: number;
+  structuralBoundaryPositions: number[];
+  boundaryType: 'existing' | 'hypothesized' | 'matched_only';
+  targetParity: 'odd' | 'even';
+  component1: string | null;
+  component2: string | null;
+};
+export type ScheduledStimulus = Experiment2Stimulus & { blockIndex: number };
+export type PriorExposure = 'yes' | 'no' | 'unsure';
+export type MeaningKnowledge = 'known' | 'inferred' | 'unknown';
 
 export type SurveyResponse = {
   familiarity: number;
@@ -47,6 +68,7 @@ export type PauseCandidate = {
   startS: number;
   endS: number;
   durationMs: number;
+  source: 'silero' | 'energy' | 'manual';
 };
 
 export type PauseAnalysis = {
@@ -54,6 +76,7 @@ export type PauseAnalysis = {
   detectorVersion: string;
   pauseThresholdMs: number;
   speechDetectionThreshold: number;
+  energyThresholdRms: number;
   candidates: PauseCandidate[];
 };
 
@@ -63,10 +86,9 @@ export type PauseDetectionState =
   | { status: 'error'; message: string };
 
 export type PauseReason =
-  | 'reading'
-  | 'self_correction'
+  | 'hesitation'
   | 'breath'
-  | 'environment'
+  | 'intentional'
   | 'other'
   | 'unknown';
 
@@ -74,6 +96,18 @@ export type PauseAnnotation = PauseCandidate & {
   decision: 'confirmed' | 'rejected';
   reason: PauseReason | null;
   note: string;
+  pauseMoraPosition: number | null;
+  readingError: boolean | null;
+  selfRepair: boolean | null;
+};
+
+export type PositionAssessment = 'absent' | 'present' | 'indeterminate';
+export type PositionResult = {
+  moraPosition: number;
+  isTargetPosition: boolean;
+  isStructuralBoundary: boolean;
+  isEvenMora: boolean;
+  pauseStatus: PositionAssessment;
 };
 
 export type PauseReview = {
@@ -82,6 +116,8 @@ export type PauseReview = {
   annotations: PauseAnnotation[];
   error: string | null;
   confirmedAtIso: string;
+  recordingAssessment: 'complete' | 'reading_error' | 'uncertain' | 'analysis_failed';
+  positions: PositionResult[];
 };
 
 export type TrialResult = {
@@ -92,6 +128,10 @@ export type TrialResult = {
   stimulusText: string;
   stimulusScript: StimulusScript;
   length: number;
+  stimulusMetadata: Experiment2Stimulus | null;
+  blockIndex: number | null;
+  priorExposure: PriorExposure | null;
+  meaningKnowledge: MeaningKnowledge | null;
   stimOnsetMs: number;
   recordStartMs: number;
   recordStopMs: number;
@@ -116,19 +156,24 @@ export type ExperimentMeta = {
   startTimeIso: string;
   endTimeIso?: string;
   consent: {
-    participation: true;
-    audioRecording: true;
-    consentTimeIso: string;
+    method: 'paper';
+    recordedInApp: false;
   };
   audioMimeChosen?: string;
   mainStimulusOrder: string[];
+  experimentVersion: 'experiment2';
+  randomSeed: number;
+  counterbalanceIndex: number;
+  blockOrders: string[][];
+  pauseThresholdMs: number;
+  practiceSkipped: boolean;
   practiceStimulusOrder: string[];
   browser: string;
 };
 
 export type TempReadingRecording = {
   trialIndex: number;
-  stimulus: StimulusItem;
+  stimulus: StimulusItem | ScheduledStimulus;
   stimOnsetMs: number;
   recordStartMs: number;
   recordStopMs?: number;
@@ -136,6 +181,8 @@ export type TempReadingRecording = {
   audioMime?: string;
   audioExt?: string;
   audioFile?: string;
+  priorExposure?: PriorExposure;
+  meaningKnowledge?: MeaningKnowledge;
 };
 
 export type TempMeaningRecording = {
