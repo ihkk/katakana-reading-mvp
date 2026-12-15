@@ -5,7 +5,7 @@ export { EXPERIMENT2_STIMULI as MAIN_STIMULI } from './experiment2Stimuli';
 export const PRACTICE_STIMULI: StimulusItem[] = [
   { id: 'p001', text: 'パソコン' },
   { id: 'p002', text: 'てれび' },
-  { id: 'p003', text: 'ラジオ' },
+  { id: 'p003', text: 'ミヌラセポン' }, // Fixed nonword for practicing the 「分からない」 path.
 ];
 
 export function shuffle<T>(arr: T[]): T[] {

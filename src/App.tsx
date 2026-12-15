@@ -59,17 +59,15 @@ const INSTRUCTION_PAGES: InstructionPage[] = [
   },
   {
     badge: 'Step 2',
-    title: '見聞きした経験と意味について答えます',
+    title: '表示された文字列を\n見聞きした経験と、\nその意味について答えます',
     body: (
       <>
-        意味が分かる、または推測できるときは「音声で答える」を押し、説明後に
-        <SpaceKeyBadge />
-        を押してください。
+        「意味の回答へ進む」を押して、文字列の意味を声で説明してください。
         <br />
-        意味が分からないときは「分からない」を選び、「アンケートへ進む」を押してください。
+        回答によっては、このボタンが表示されない場合もあります。
       </>
     ),
-    warning: '意味の説明も録音します。',
+    warning: '文字列の意味説明も録音します。',
     visual: 'meaning',
   },
   {
@@ -584,41 +582,7 @@ function App() {
     setBackgroundSurvey(response);
     setMeta((prev) => (prev ? { ...prev, endTimeIso: new Date().toISOString() } : prev));
     setPhase('done');
-  }
-
-  function exportResultsJson() {
-    if (!meta) return;
-    const blob = createResultsJsonBlob(meta, backgroundSurvey, practiceResults, mainResults);
-    if (!blob) return;
-    downloadBlob(blob, `${meta.subjectId || 'subject'}_results.json`);
-  }
-
-  function exportResultsCsv() {
-    if (!meta) return;
-    const blob = createResultsCsvBlob(meta, practiceResults, mainResults);
-    if (!blob) return;
-    downloadBlob(blob, `${meta.subjectId || 'subject'}_trials.csv`);
-
-    const backgroundBlob = createBackgroundSurveyCsvBlob(meta, backgroundSurvey);
-    if (backgroundBlob) {
-      downloadBlob(backgroundBlob, `${meta.subjectId || 'subject'}_background_survey.csv`);
-    }
-    const pausesBlob = createPausesCsvBlob(meta, mainResults);
-    if (pausesBlob) {
-      downloadBlob(pausesBlob, `${meta.subjectId || 'subject'}_pauses.csv`);
-    }
-    const positionsBlob = createPositionsCsvBlob(meta, mainResults);
-    if (positionsBlob) {
-      downloadBlob(positionsBlob, `${meta.subjectId || 'subject'}_positions.csv`);
-    }
-  }
-
-  function exportAllAudio() {
-    const allResults = [...practiceResults, ...mainResults];
-    allResults.forEach((r) => {
-      downloadBlob(r.audioBlob, r.audioFile);
-      if (r.meaningAudioBlob && r.meaningAudioFile) downloadBlob(r.meaningAudioBlob, r.meaningAudioFile);
-    });
+    window.scrollTo(0, 0);
   }
 
   async function exportAllDataZip() {
@@ -836,8 +800,10 @@ function App() {
                       <div className="inline-flex rounded-full bg-sky-50 px-4 py-2 text-2xl font-semibold text-sky-700">
                         {instructionPage.badge}
                       </div>
-                      <div className="space-y-5">
-                        <h2 className="whitespace-pre-line text-5xl font-semibold leading-tight tracking-tight text-slate-900 sm:text-5xl">
+                      <div className="@container space-y-5">
+                        <h2 className={`whitespace-pre-line font-semibold leading-tight tracking-tight text-slate-900 ${
+                          instructionPage.visual === 'meaning' ? 'text-[clamp(1.75rem,7.8cqw,3rem)]' : 'text-5xl'
+                        }`}>
                           {instructionPage.title}
                         </h2>
                         <p className="text-3xl leading-10 text-slate-700">
@@ -975,7 +941,7 @@ function App() {
                 </div>
 
                 <div className="space-y-3">
-                  <p className="text-4xl font-semibold text-slate-900">意味が分かる、または推測できる場合は、その意味を教えてください</p>
+                  <p className="text-4xl font-semibold text-slate-900">上記の文字列の意味を教えてください</p>
                   <p className="text-2xl text-slate-600">分からない場合は「分からない」と答えてください。</p>
                   <p className="text-4xl font-medium leading-10 text-slate-700">
                     答え終わったら<SpaceKeyBadge />を押してください。
@@ -1036,27 +1002,30 @@ function App() {
               <div className="space-y-8">
                 <div className="space-y-3">
                   <Badge>Completed</Badge>
-                  <h2 className="text-5xl font-semibold tracking-tight text-slate-900 sm:text-6xl">実験は以上です</h2>
-                  <p className="text-4xl font-semibold leading-10 text-slate-900 sm:text-5xl">
+                  <h2 className="text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl lg:text-6xl">実験は以上です</h2>
+                  <p className="text-[clamp(1.5rem,3.65vw,3rem)] font-semibold leading-tight text-slate-900">
                     ご協力いただき、誠にありがとうございました。
-                  </p>
-                  <p className="text-2xl leading-9 text-slate-600">
-                    すべての回答が保存されました。実験者がデータを保存しますので、少々お待ちください。
                   </p>
                 </div>
 
-                <div className="grid gap-4 sm:grid-cols-2">
-                  <InfoCard label="保存済み 本番データ" value={`${mainResults.length} 件`} />
+                <div className="space-y-2 text-left">
+                  <p className="text-3xl font-bold leading-snug text-red-700 lg:text-4xl">
+                    お席を立つ前に、<wbr />ピンマイクを外してください。
+                  </p>
+                  <p className="text-2xl leading-9 text-slate-600">
+                    実験者がデータを保存しますので、少々お待ちください。
+                  </p>
+                </div>
+
+                <div className="grid gap-4 md:grid-cols-3">
+                  <InfoCard label="本番の回答数" value={`${mainResults.length} 件`} />
                   <InfoCard label="背景アンケート" value={backgroundSurvey ? '回答済み' : '未回答'} />
                   <InfoCard label="Subject ID" value={meta?.subjectId || '-'} />
                 </div>
 
-                <div className="flex flex-wrap gap-3">
-                  <PrimaryButton onClick={exportAllDataZip}>データ一式をZIPでダウンロード</PrimaryButton>
-                  <SecondaryButton onClick={exportResultsJson}>results.json のみ</SecondaryButton>
-                  <SecondaryButton onClick={exportResultsCsv}>CSV のみ</SecondaryButton>
-                  <SecondaryButton onClick={exportAllAudio}>すべての音声をダウンロード</SecondaryButton>
-                </div>
+                <PrimaryButton onClick={exportAllDataZip}>
+                  <span className="whitespace-normal">データ一式をZIPでダウンロード</span>
+                </PrimaryButton>
               </div>
             </CardShell>
           )}

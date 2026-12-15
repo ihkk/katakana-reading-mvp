@@ -121,7 +121,7 @@ The ZIP contains:
 - `<subjectId>_positions.csv`
 - `audio/` folder with all reading and meaning recordings
 
-Separate JSON-only, CSV-only, and audio-only downloads are also available as backup actions.
+The completion screen reminds the participant to remove the clip-on microphone. Download the ZIP and check its contents before closing or refreshing the page.
 
 ### Results JSON
 
@@ -172,7 +172,7 @@ This is an adaptation of a review of children's text reading, not a validated qu
 
 ### Audio Files
 
-Inside the ZIP, each completed trial has one reading recording and one meaning/example-sentence recording:
+Each completed trial has a reading recording. The ZIP also includes a meaning recording for trials where the participant gave a spoken response.
 
 ```text
 practice_001_reading.webm

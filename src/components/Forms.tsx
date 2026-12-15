@@ -152,7 +152,7 @@ export function LexicalKnowledgeForm({
         </fieldset>
         <p className="text-lg text-slate-600">推測や「分からない」もそのまま回答してください。正誤は判定しません。</p>
         <PrimaryButton onClick={() => onSubmit(priorExposure as PriorExposure, meaningKnowledge as MeaningKnowledge)} disabled={!priorExposure || !meaningKnowledge}>
-          {meaningKnowledge === 'unknown' ? 'アンケートへ進む' : '音声で答える'}
+          {meaningKnowledge === 'unknown' ? 'アンケートへ進む' : '意味の回答へ進む'}
         </PrimaryButton>
       </div>
     </CardShell>
